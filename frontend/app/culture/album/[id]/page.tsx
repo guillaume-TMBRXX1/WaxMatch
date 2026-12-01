@@ -201,7 +201,7 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
                   <span style={{ color: "var(--ink-2)" }}>De son vrai nom {card.real_name}</span>
                 )}
                 <WikiBlock wiki={card.wiki} />
-                <Bio text={card.profile} />
+                <Bio text={card.profile} translated={card.profile_fr} />
                 {card.members.length > 0 && (
                   <div>
                     <span className="label">Membres</span>
@@ -226,7 +226,7 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
                   <RefLink item={{ kind: "label", id: s.label.id, name: s.label.name, active: null, in_library: 0 }} />
                 </h2>
                 <WikiBlock wiki={s.label.wiki} />
-                <Bio text={s.label.profile} title="Histoire du label (Discogs)" />
+                <Bio text={s.label.profile} translated={s.label.profile_fr} title="Histoire du label (Discogs)" />
               </section>
             )}
             {s.notes && <Bio text={s.notes} title="Notes de pochette (Discogs)" />}

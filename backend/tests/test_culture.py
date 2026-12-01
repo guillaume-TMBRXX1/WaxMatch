@@ -106,6 +106,13 @@ def fake_culture(calls: list):
             assert path == "/api/rest_v1/page/summary/Daft_Punk"
             return httpx.Response(200, json={"type": "standard", "title": "Daft Punk", "extract": "Duo de musique électronique.",
                                              "content_urls": {"desktop": {"page": "https://fr.wikipedia.org/wiki/Daft_Punk"}}})
+        if host == "api-free.deepl.com":
+            assert request.headers["Authorization"] == "DeepL-Auth-Key DK:fx"
+            body = json.loads(request.content)
+            calls.append(("deepl", body))
+            assert body["target_lang"] == "FR"
+            return httpx.Response(200, json={"translations": [
+                {"detected_source_language": "EN", "text": "FR: " + body["text"][0]}]})
         return fake_spotify(request)
 
     return handler
@@ -114,12 +121,14 @@ def fake_culture(calls: list):
 def fake_claude(calls: list):
     def handler(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.read())
-        calls.append(("anthropic", body))
+        kind = "translate" if body["system"].startswith("Tu traduis") else "anthropic"
+        calls.append((kind, body))
         assert "AK" in (request.headers.get("x-api-key", ""), request.headers.get("authorization", "").removeprefix("Bearer "))
         assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"]
         return httpx2.Response(200, json={
             "id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
-            "content": [{"type": "text", "text": "## L'album\nDiscovery est paru en 2001 chez Virgin."}],
+            "content": [{"type": "text", "text": "Traduit : " + body["messages"][0]["content"] if kind == "translate"
+                         else "## L'album\nDiscovery est paru en 2001 chez Virgin."}],
             "stop_reason": "end_turn", "stop_sequence": None,
             "usage": {"input_tokens": 1000, "output_tokens": 300},
         })
@@ -217,3 +226,38 @@ def test_album_not_on_discogs_and_written_text():
         client.post("/culture/albums/al1/text")
         assert sum(1 for c in calls if c[0] == "anthropic") == 1
         assert client.get("/culture/albums/al1").json()["text"]["text"] == text["text"]
+
+
+def test_discogs_texts_translated_once_with_deepl_or_claude():
+    calls: list = []
+    with TestClient(_culture_app(calls, deepl_api_key="DK:fx", anthropic_api_key="AK"),
+                    base_url="https://testserver") as client:
+        _login(client, namur=False)
+        client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(found=True, kind="master", id=100))
+        assert client.get("/culture/status").json()["translator"] == "deepl"  # DeepL prioritaire (gratuit)
+        story = client.get("/culture/albums/al1").json()
+        assert story["artist_card"]["profile"] == "French duo formed by Thomas Bangalter."
+        assert story["artist_card"]["profile_fr"] == "FR: French duo formed by Thomas Bangalter."
+        assert story["label"]["profile_fr"] == "FR: British label."
+        assert sum(1 for c in calls if c[0] == "deepl") == 2
+        # Fiche label ouverte ensuite, puis album rouvert : traductions reprises du cache.
+        assert client.get("/culture/labels/5").json()["card"]["profile_fr"] == "FR: British label."
+        client.get("/culture/albums/al1")
+        assert sum(1 for c in calls if c[0] == "deepl") == 2
+
+    calls = []
+    with TestClient(_culture_app(calls, anthropic_api_key="AK"), base_url="https://testserver") as client:
+        _login(client, namur=False)
+        client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(found=True, kind="master", id=100))
+        assert client.get("/culture/status").json()["translator"] == "claude"
+        story = client.get("/culture/albums/al1").json()
+        assert story["label"]["profile_fr"] == "Traduit : British label."
+        sent = [c[1] for c in calls if c[0] == "translate"]
+        assert len(sent) == 2 and all(b["model"] == "claude-opus-5-5" for b in sent)
+
+    calls = []
+    with TestClient(_culture_app(calls), base_url="https://testserver") as client:  # aucun moteur
+        _login(client, namur=False)
+        client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(found=True, kind="master", id=100))
+        assert client.get("/culture/status").json()["translator"] is None
+        assert client.get("/culture/albums/al1").json()["label"]["profile_fr"] is None

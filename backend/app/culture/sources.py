@@ -56,7 +56,8 @@ class CultureCache:
 
 class Sources:
     def __init__(self, discogs: DiscogsClient, http: httpx.AsyncClient, cache: CultureCache, user_agent: str,
-                 ttl_days: float = 30):
+                 ttl_days: float = 30, translator=None):
+        self.translator = translator  # app.culture.translate.Translator, facultatif
         self.discogs = discogs
         self.http = http
         self.cache = cache
@@ -73,6 +74,12 @@ class Sources:
         data = await self.discogs.get(path, params=params)  # None si 404 (gardé aussi, pour ne pas redemander)
         await self.cache.put(key, data)
         return data
+
+    async def french(self, text: str) -> str | None:
+        """Traduction française d'un texte Discogs (None sans moteur de traduction)."""
+        if self.translator is None:
+            return None
+        return await self.translator.to_french(text, self.cache)
 
     async def _wiki_json(self, url: str, params: dict | None = None) -> Any:
         key = "wiki:" + url + ("?" + "&".join(f"{k}={v}" for k, v in sorted(params.items())) if params else "")

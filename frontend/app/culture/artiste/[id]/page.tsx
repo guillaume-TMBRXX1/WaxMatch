@@ -47,7 +47,7 @@ export default function ArtistCulturePage({ params }: { params: Promise<{ id: st
       <div className="culture-grid">
         <div className="stack">
           <WikiBlock wiki={card.wiki} />
-          <Bio text={card.profile} />
+          <Bio text={card.profile} translated={card.profile_fr} />
           {card.members.length > 0 && (
             <div>
               <span className="label">Membres</span>

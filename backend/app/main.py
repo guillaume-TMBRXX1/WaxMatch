@@ -13,6 +13,7 @@ from app.discogs.client import RateLimiter
 from app.discogs.service import DiscogsStore, EnrichJob
 from app.offers.service import OffersStore, ScanJob
 from app.culture.sources import CultureCache
+from app.culture.translate import Translator
 from app.geo import Geocoder
 from app.favorites import FavoritesStore
 from app.offers.ebay import EbayClient
@@ -69,6 +70,10 @@ def create_app(
                 http_client=(anthropic.DefaultAsyncHttpxClient(transport=anthropic_transport)
                              if anthropic_transport is not None else None),
             )
+        app.state.translator = Translator(
+            app.state.http, settings.deepl_api_key, app.state.anthropic,
+            settings.translate_model or settings.anthropic_model,
+        )
         app.state.geocoder = Geocoder(app.state.http, settings.geocoder_user_agent, pool)
         await app.state.geocoder.load()
         yield
@@ -95,6 +100,7 @@ def create_app(
     app.state.resale_job = ResaleJob()
     app.state.resale_task = None
     app.state.anthropic = None
+    app.state.translator = Translator(None)
 
     app.add_middleware(
         SessionMiddleware,

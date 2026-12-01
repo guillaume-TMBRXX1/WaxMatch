@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     culture_cache_days: float = 30
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5-5"
+    # Traduction des biographies Discogs : DeepL (offre API Free) si une clé est donnée, sinon Claude.
+    deepl_api_key: str | None = None
+    translate_model: str | None = None  # modèle Claude pour traduire (par défaut : anthropic_model)
 
     # Fuseau horaire de l'utilisateur (compteurs journaliers, dates affichées)
     timezone: str = "Europe/Brussels"

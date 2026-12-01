@@ -39,6 +39,7 @@ class ArtistCard(BaseModel):
     name: str
     real_name: str | None = None
     profile: str = ""
+    profile_fr: str | None = None  # traduction française de la biographie Discogs
     wiki: Wiki | None = None
     members: list[Ref] = []
     groups: list[Ref] = []
@@ -60,6 +61,7 @@ class LabelCard(BaseModel):
     id: int
     name: str
     profile: str = ""
+    profile_fr: str | None = None  # traduction française de l'histoire du label
     wiki: Wiki | None = None
     parent: Ref | None = None
     sublabels: list[Ref] = []

@@ -297,6 +297,7 @@ export interface ArtistCard {
   name: string;
   real_name: string | null;
   profile: string;
+  profile_fr: string | null;
   wiki: Wiki | null;
   members: CultureRef[];
   groups: CultureRef[];
@@ -318,6 +319,7 @@ export interface LabelCard {
   id: number;
   name: string;
   profile: string;
+  profile_fr: string | null;
   wiki: Wiki | null;
   parent: CultureRef | null;
   sublabels: CultureRef[];
@@ -389,5 +391,6 @@ export interface LabelStory {
 export interface CultureStatus {
   writer: boolean;
   model: string;
+  translator: "deepl" | "claude" | null;
   discogs: boolean;
 }
