@@ -37,6 +37,9 @@ Spotify-to-Vinyl Smart Matcher : ta bibliothèque Spotify associée aux meilleur
 | POST | `/resale/sweep` | Balayage large : dernières annonces par style, comparées à toute la liste, puis vérification des meilleures |
 | POST | `/resale/opportunities/{key}/decision` | Tri : garder (👍), écarter (👎, avec raison) ou annuler |
 | GET | `/resale/opportunities?view=a_trier\|gardees\|disparues\|ecartees`, `/resale/stats`, `/resale/status` | Opportunités (avec le détail du calcul et les annonces comparables), journal, avancée |
+| GET | `/culture/albums/{spotify_id}` | Histoire d'un album : label (et ses artistes phares), artiste, membres, crédits par catégorie, pistes, « fils à tirer » vers d'autres disques, comparés à ta bibliothèque (Discogs + Wikipedia, gratuit, gardé 30 jours) |
+| POST | `/culture/albums/{spotify_id}/text` | Chronique rédigée par Claude à partir des seuls faits de la fiche (`ANTHROPIC_API_KEY`, gardée ensuite) |
+| GET | `/culture/artists/{id}`, `/culture/labels/{id}`, `/culture/status` | Fiches artiste (bio, groupes, discographie, crédits) et label (histoire, sous-labels, artistes) |
 | GET | `/health` | Contrôle de santé : état de la base, nombre d'utilisateurs et de correspondances Discogs |
 
 Base de données : PostgreSQL/Supabase via `DATABASE_URL` (migrations appliquées automatiquement au démarrage, depuis `backend/app/migrations/`). Tests sur une vraie base : `TEST_DATABASE_URL=postgresql://… pytest`.

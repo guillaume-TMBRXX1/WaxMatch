@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     ebay_client_id: str | None = None
     ebay_client_secret: str | None = None
 
+    # Onglet Culture : réponses Discogs/Wikipedia gardées N jours ; chroniques rédigées par Claude (optionnel)
+    culture_cache_days: float = 30
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-opus-5-5"
+
     # Fuseau horaire de l'utilisateur (compteurs journaliers, dates affichées)
     timezone: str = "Europe/Brussels"
 

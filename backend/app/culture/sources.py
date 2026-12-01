@@ -1,0 +1,136 @@
+"""Sources de l'onglet Culture : Discogs (fiches, crédits) et Wikipedia (résumés), mises en cache.
+
+Tout est gratuit. Les réponses sont gardées 30 jours (mémoire + base) : une fiche déjà ouverte
+se recharge instantanément, et les artistes ou labels partagés entre albums ne sont demandés qu'une fois.
+"""
+
+import logging
+import re
+import time
+from typing import Any
+from urllib.parse import quote, unquote, urlparse
+
+import httpx
+
+from app.culture.models import Wiki
+from app.discogs.client import DiscogsClient
+
+log = logging.getLogger("waxmatch.culture")
+DAY = 86400
+_MISSING = object()
+
+
+class CultureCache:
+    """Clé -> valeur JSON, en mémoire et (si un pool est fourni) dans la table culture_cache."""
+
+    def __init__(self, pool=None):
+        self.pool = pool
+        self.memory: dict[str, tuple[float, Any]] = {}
+
+    async def get(self, key: str, max_age: float | None) -> Any:
+        """Valeur en cache, ou `_MISSING` si absente ou trop ancienne (`max_age=None` : sans limite)."""
+        hit = self.memory.get(key)
+        if hit is None and self.pool is not None:
+            row = await self.pool.fetchrow(
+                "select data, extract(epoch from fetched_at) as ts from culture_cache where key = $1", key
+            )
+            if row is not None:
+                hit = (float(row["ts"]), row["data"]["v"])
+                self.memory[key] = hit
+        if hit is None or (max_age is not None and time.time() - hit[0] > max_age):
+            return _MISSING
+        return hit[1]
+
+    async def put(self, key: str, value: Any) -> None:
+        now = time.time()
+        self.memory[key] = (now, value)
+        if self.pool is not None:
+            await self.pool.execute(
+                """
+                insert into culture_cache (key, data, fetched_at) values ($1, $2, to_timestamp($3))
+                on conflict (key) do update set data = excluded.data, fetched_at = excluded.fetched_at
+                """,
+                key, {"v": value}, now,
+            )
+
+
+class Sources:
+    def __init__(self, discogs: DiscogsClient, http: httpx.AsyncClient, cache: CultureCache, user_agent: str,
+                 ttl_days: float = 30):
+        self.discogs = discogs
+        self.http = http
+        self.cache = cache
+        self.user_agent = user_agent
+        self.ttl = ttl_days * DAY
+        self.requests = 0  # requêtes réellement envoyées (hors cache)
+
+    async def discogs_get(self, path: str, params: dict | None = None) -> Any:
+        key = "discogs:" + path + ("?" + "&".join(f"{k}={v}" for k, v in sorted(params.items())) if params else "")
+        cached = await self.cache.get(key, self.ttl)
+        if cached is not _MISSING:
+            return cached
+        self.requests += 1
+        data = await self.discogs.get(path, params=params)  # None si 404 (gardé aussi, pour ne pas redemander)
+        await self.cache.put(key, data)
+        return data
+
+    async def _wiki_json(self, url: str, params: dict | None = None) -> Any:
+        key = "wiki:" + url + ("?" + "&".join(f"{k}={v}" for k, v in sorted(params.items())) if params else "")
+        cached = await self.cache.get(key, self.ttl)
+        if cached is not _MISSING:
+            return cached
+        self.requests += 1
+        try:
+            resp = await self.http.get(url, params=params, headers={"User-Agent": self.user_agent})
+            data = resp.json() if resp.status_code == 200 else None
+        except (httpx.HTTPError, ValueError) as exc:
+            log.info("Wikipedia indisponible (%s)", exc)
+            return None  # pas mis en cache : on réessaiera
+        await self.cache.put(key, data)
+        return data
+
+    async def wikipedia(self, links: list[str], lang: str = "fr") -> Wiki | None:
+        """Résumé Wikipedia à partir des liens d'une fiche Discogs (en français si l'article existe)."""
+        page = wikipedia_page(links, prefer=lang)
+        if page is None:
+            return None
+        src_lang, title = page
+        if src_lang != lang:
+            data = await self._wiki_json(
+                f"https://{src_lang}.wikipedia.org/w/api.php",
+                {"action": "query", "prop": "langlinks", "lllang": lang, "titles": title,
+                 "format": "json", "redirects": 1},
+            )
+            pages = ((data or {}).get("query") or {}).get("pages") or {}
+            translated = next((p["langlinks"][0].get("*") for p in pages.values() if p.get("langlinks")), None)
+            if translated:
+                src_lang, title = lang, translated
+        summary = await self._wiki_json(
+            f"https://{src_lang}.wikipedia.org/api/rest_v1/page/summary/{quote(title.replace(' ', '_'), safe='')}"
+        )
+        if not summary or summary.get("type") == "disambiguation" or not summary.get("extract"):
+            return None
+        url = ((summary.get("content_urls") or {}).get("desktop") or {}).get("page")
+        return Wiki(
+            title=summary.get("title") or title,
+            extract=summary["extract"],
+            url=url or f"https://{src_lang}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}",
+            lang=src_lang,
+        )
+
+
+_WIKI = re.compile(r"^(?:https?:)?//([a-z\-]+)\.(?:m\.)?wikipedia\.org/wiki/(.+)$", re.IGNORECASE)
+
+
+def wikipedia_page(links: list[str], prefer: str = "fr") -> tuple[str, str] | None:
+    """(langue, titre) du meilleur lien Wikipedia : français d'abord, puis anglais, puis autre."""
+    found: list[tuple[str, str]] = []
+    for link in links or []:
+        m = _WIKI.match((link or "").strip())
+        if m:
+            title = unquote(urlparse(link).path.split("/wiki/", 1)[1]).replace("_", " ").split("#")[0]
+            found.append((m.group(1).lower(), title))
+    if not found:
+        return None
+    order = {prefer: 0, "en": 1}
+    return min(found, key=lambda f: order.get(f[0], 2))

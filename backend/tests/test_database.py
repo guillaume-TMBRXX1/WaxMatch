@@ -221,3 +221,23 @@ def test_resale_journal_persists(tmp_path):
         stats = c.get("/resale/stats").json()
         assert stats["watched"] == 1 and stats["scanned"] == 1 and stats["active"] == 1 and stats["apify_runs_today"] == 2
         assert c.get("/resale/opportunities").json()[0]["margin"] == 16.0
+
+
+def test_culture_cache_persists_between_restarts():
+    from app.culture.sources import _MISSING, CultureCache
+    from app.db import create_pool
+
+    async def scenario():
+        pool = await create_pool(DB_URL)
+        try:
+            await CultureCache(pool).put("discogs:/artists/1", {"name": "Daft Punk"})
+            await CultureCache(pool).put("discogs:/artists/404", None)  # 404 gardé aussi
+            fresh = CultureCache(pool)  # nouveau démarrage : mémoire vide, relu depuis la base
+            assert await fresh.get("discogs:/artists/1", 3600) == {"name": "Daft Punk"}
+            assert await fresh.get("discogs:/artists/404", 3600) is None
+            assert await fresh.get("discogs:/artists/1", -1) is _MISSING  # plus vieux que max_age
+            assert await fresh.get("absent", None) is _MISSING
+        finally:
+            await pool.close()
+
+    _run(scenario())

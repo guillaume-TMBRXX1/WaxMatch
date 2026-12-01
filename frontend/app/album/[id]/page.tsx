@@ -241,6 +241,9 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
                   Écouter
                 </a>
               )}
+              <Link className="btn-secondary" href={`/culture/album/${id}`}>
+                Histoire de l&apos;album
+              </Link>
             </div>
           </div>
         </div>

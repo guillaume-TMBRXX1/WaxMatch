@@ -263,3 +263,131 @@ export interface ScanStatus {
   errors: number;
   last_error: string | null;
 }
+
+// ---------------------------------------------------------------- Culture
+
+export interface CultureRef {
+  kind: "artist" | "label";
+  id: number | null;
+  name: string;
+  active: boolean | null;
+  in_library: number;
+}
+
+export interface CultureWork {
+  artist: string;
+  title: string;
+  year: number | null;
+  role: string | null;
+  discogs_url: string | null;
+  in_library: boolean;
+  artist_in_library: boolean;
+  spotify_id: string | null;
+}
+
+export interface Wiki {
+  title: string;
+  extract: string;
+  url: string;
+  lang: string;
+}
+
+export interface ArtistCard {
+  id: number;
+  name: string;
+  real_name: string | null;
+  profile: string;
+  wiki: Wiki | null;
+  members: CultureRef[];
+  groups: CultureRef[];
+  aliases: CultureRef[];
+  links: string[];
+  discogs_url: string | null;
+  image_url: string | null;
+}
+
+export interface LabelArtist {
+  name: string;
+  titles: string[];
+  want: number;
+  in_library: number;
+  spotify_id: string | null;
+}
+
+export interface LabelCard {
+  id: number;
+  name: string;
+  profile: string;
+  wiki: Wiki | null;
+  parent: CultureRef | null;
+  sublabels: CultureRef[];
+  artists: LabelArtist[];
+  links: string[];
+  discogs_url: string | null;
+  image_url: string | null;
+}
+
+export interface CreditPerson {
+  id: number | null;
+  name: string;
+  roles: string[];
+  tracks: string | null;
+  in_library: number;
+}
+
+export interface CultureConnection {
+  kind: "label" | "person" | "members" | "groups" | "studio" | "library";
+  title: string;
+  sentence: string;
+  ref: CultureRef | null;
+  works: CultureWork[];
+}
+
+export interface StoryText {
+  text: string;
+  model: string;
+  created_at: number;
+}
+
+export interface AlbumStory {
+  spotify_id: string;
+  title: string;
+  artist: string;
+  cover_url: string | null;
+  spotify_url: string | null;
+  year: number | null;
+  released: string | null;
+  country: string | null;
+  genres: string[];
+  styles: string[];
+  found: boolean;
+  discogs_url: string | null;
+  notes: string;
+  catno: string | null;
+  label: LabelCard | null;
+  studios: string[];
+  artist_card: ArtistCard | null;
+  credits: { category: string; label: string; people: CreditPerson[] }[];
+  tracks: { position: string; title: string; duration: string; writers: string[] }[];
+  connections: CultureConnection[];
+  discoveries: CultureWork[];
+  text: StoryText | null;
+}
+
+export interface ArtistStory {
+  card: ArtistCard;
+  albums: CultureWork[];
+  credits: CultureWork[];
+  library: CultureWork[];
+}
+
+export interface LabelStory {
+  card: LabelCard;
+  library: CultureWork[];
+}
+
+export interface CultureStatus {
+  writer: boolean;
+  model: string;
+  discogs: boolean;
+}
