@@ -1,0 +1,219 @@
+"""Onglet Culture : fiche album (label, membres, crédits, liens avec la bibliothèque) et chronique rédigée."""
+
+import json
+
+import httpx
+import httpx2
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.culture.markup import clean_name, clean_profile, join_fr
+from app.culture.service import role_category
+from app.culture.sources import wikipedia_page
+from app.discogs.models import DiscogsMatch
+from app.main import create_app
+from tests.test_api import fake_spotify
+from tests.test_offers import _login
+
+
+def test_markup_and_helpers():
+    assert clean_name("Booker T. Jones (2)") == "Booker T. Jones"
+    assert clean_name("Steve Cropper*") == "Steve Cropper"
+    text = "Founded by [a=Jim Stewart] and [a12345]. See [url=https://x]the site[/url]. [b]Memphis[/b] soul on [l=Stax]."
+    assert clean_profile(text) == "Founded by Jim Stewart and. See the site. Memphis soul on Stax."
+    assert clean_profile("mot " * 50, limit=20).endswith("…")
+    assert join_fr(["A", "B", "C"]) == "A, B et C" and join_fr(["A"]) == "A" and join_fr([]) == ""
+    assert role_category("Producer")[0] == "production"
+    assert role_category("Executive-Producer")[0] == "autres"
+    assert role_category("Written-By")[0] == "ecriture"
+    assert role_category("Arranged By [Horns]")[0] == "arrangement"
+    assert role_category("Bass, Vocals")[0] == "musiciens"
+    assert role_category("Mastered By")[0] == "son"
+    links = ["https://www.daftpunk.com", "https://en.wikipedia.org/wiki/Daft_Punk", "https://fr.wikipedia.org/wiki/Daft_Punk"]
+    assert wikipedia_page(links) == ("fr", "Daft Punk")
+    assert wikipedia_page(links[:2]) == ("en", "Daft Punk")
+    assert wikipedia_page(links[:1]) is None
+
+
+RELEASE_11 = {
+    "id": 11, "year": 2001, "country": "Europe", "released_formatted": "12 Mar 2001",
+    "notes": "Recorded at [a=Daft Punk]'s studio.",
+    "artists": [{"id": 1, "name": "Daft Punk"}],
+    "labels": [{"id": 5, "name": "Virgin", "catno": "V2940"}],
+    "companies": [{"name": "Daft House", "entity_type_name": "Recorded At"},
+                  {"name": "Sterling Sound", "entity_type_name": "Mastered At"}],
+    "extraartists": [
+        {"id": 8, "name": "Thomas Bangalter", "role": "Producer"},
+        {"id": 7, "name": "Todd Edwards", "role": "Written-By, Vocals", "tracks": "A3"},
+        {"id": 1, "name": "Daft Punk", "role": "Producer"},
+        {"id": 20, "name": "Cédric Hervet", "role": "Design"},
+    ],
+    "tracklist": [
+        {"position": "A1", "title": "One More Time", "duration": "5:20", "type_": "track",
+         "extraartists": [{"id": 30, "name": "Romanthony", "role": "Written-By"}]},
+        {"position": "", "title": "Face A", "type_": "heading"},
+        {"position": "A3", "title": "Face To Face", "duration": "4:00", "type_": "track"},
+    ],
+}
+
+
+def fake_culture(calls: list):
+    def handler(request: httpx.Request) -> httpx.Response:
+        host, path, params = request.url.host, request.url.path, request.url.params
+        calls.append((host, path))
+        if host == "api.discogs.com":
+            if path == "/masters/100":
+                return httpx.Response(200, json={"id": 100, "main_release": 11, "year": 2001})
+            if path == "/releases/11":
+                return httpx.Response(200, json=RELEASE_11)
+            if path == "/artists/1":
+                return httpx.Response(200, json={
+                    "id": 1, "name": "Daft Punk", "profile": "French duo formed by [a=Thomas Bangalter].",
+                    "urls": ["https://en.wikipedia.org/wiki/Daft_Punk"],
+                    "members": [{"id": 8, "name": "Thomas Bangalter", "active": True},
+                                {"id": 9, "name": "Guy-Manuel de Homem-Christo", "active": True}],
+                })
+            if path == "/labels/5":
+                return httpx.Response(200, json={
+                    "id": 5, "name": "Virgin", "profile": "British label.",
+                    "parent_label": {"id": 50, "name": "EMI"}, "sublabels": [{"id": 51, "name": "Hut"}],
+                })
+            if path == "/database/search":
+                if "label" not in params:  # recherche de correspondances lancée par la bibliothèque
+                    return httpx.Response(200, json={"results": []})
+                assert params["label"] == "Virgin" and params["type"] == "master"
+                return httpx.Response(200, json={"results": [
+                    {"title": "Massive Attack - Mezzanine", "label": ["Virgin"], "community": {"want": 900}},
+                    {"title": "Miles Davis - Kind Of Blue", "label": ["Virgin", "Columbia"], "community": {"want": 500}},
+                    {"title": "Daft Punk - Homework", "label": ["Virgin"], "community": {"want": 2000}},
+                    {"title": "Autre - Disque", "label": ["Virgin Megastore"], "community": {"want": 9999}},
+                ]})
+            if path == "/artists/8/releases":
+                return httpx.Response(200, json={"releases": [
+                    {"id": 100, "type": "master", "artist": "Daft Punk", "title": "Discovery", "year": 2001, "role": "Main"},
+                    {"id": 200, "type": "master", "artist": "Stardust", "title": "Music Sounds Better With You",
+                     "year": 1998, "role": "Producer"},
+                    {"id": 201, "type": "release", "artist": "Miles Davis", "title": "Kind of Blue", "year": 1959,
+                     "role": "Remix"},
+                ]})
+            if path == "/artists/7/releases":
+                return httpx.Response(200, json={"releases": []})
+            return httpx.Response(404)
+        if host == "en.wikipedia.org":
+            assert request.headers["User-Agent"].startswith("WaxMatch")
+            return httpx.Response(200, json={"query": {"pages": {"1": {"langlinks": [{"lang": "fr", "*": "Daft Punk"}]}}}})
+        if host == "fr.wikipedia.org":
+            assert path == "/api/rest_v1/page/summary/Daft_Punk"
+            return httpx.Response(200, json={"type": "standard", "title": "Daft Punk", "extract": "Duo de musique électronique.",
+                                             "content_urls": {"desktop": {"page": "https://fr.wikipedia.org/wiki/Daft_Punk"}}})
+        return fake_spotify(request)
+
+    return handler
+
+
+def fake_claude(calls: list):
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.read())
+        calls.append(("anthropic", body))
+        assert "AK" in (request.headers.get("x-api-key", ""), request.headers.get("authorization", "").removeprefix("Bearer "))
+        assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"]
+        return httpx2.Response(200, json={
+            "id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
+            "content": [{"type": "text", "text": "## L'album\nDiscovery est paru en 2001 chez Virgin."}],
+            "stop_reason": "end_turn", "stop_sequence": None,
+            "usage": {"input_tokens": 1000, "output_tokens": 300},
+        })
+
+    return httpx2.MockTransport(handler)
+
+
+def _culture_app(calls, **extra):
+    settings = Settings(
+        spotify_client_id="cid", spotify_client_secret="secret",
+        spotify_redirect_uri="https://testserver/auth/callback", frontend_url="https://testserver/done",
+        session_secret="s", cookie_secure=False, discogs_token="DT", discogs_min_interval=0, **extra,
+    )
+    return create_app(settings, transport=httpx.MockTransport(fake_culture(calls)), anthropic_transport=fake_claude(calls))
+
+
+def test_album_story_links_label_people_and_library():
+    calls: list = []
+    with TestClient(_culture_app(calls), base_url="https://testserver") as client:
+        _login(client, namur=False)
+        client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(
+            found=True, kind="master", id=100, url="https://www.discogs.com/master/100", genres=["Electronic"]))
+        assert client.get("/culture/status").json()["writer"] is False
+
+        story = client.get("/culture/albums/al1").json()
+        assert story["found"] and story["year"] == 2001 and story["catno"] == "V2940"
+        assert story["studios"] == ["Daft House"]
+        assert story["notes"] == "Recorded at Daft Punk's studio."
+        assert story["artist_card"]["wiki"]["extract"] == "Duo de musique électronique."
+        assert story["artist_card"]["profile"] == "French duo formed by Thomas Bangalter."
+
+        label = story["label"]
+        assert label["parent"]["name"] == "EMI"
+        # Les disques de Daft Punk et d'un autre label au nom proche sont écartés ; tri par popularité.
+        assert [a["name"] for a in label["artists"]] == ["Massive Attack", "Miles Davis"]
+        assert label["artists"][1]["in_library"] == 1 and label["artists"][1]["spotify_id"] == "al2"
+
+        credits = {g["category"]: g for g in story["credits"]}
+        assert [p["name"] for p in credits["production"]["people"]] == ["Thomas Bangalter", "Daft Punk"]
+        assert {p["name"] for p in credits["ecriture"]["people"]} == {"Todd Edwards", "Romanthony"}
+        assert credits["musiciens"]["people"][0] == {"id": 7, "name": "Todd Edwards", "roles": ["Vocals"],
+                                                     "tracks": "A3", "in_library": 0}
+        assert story["tracks"][0]["writers"] == ["Romanthony"] and len(story["tracks"]) == 2
+
+        by_kind = {c["kind"]: c for c in story["connections"]}
+        assert by_kind["label"]["sentence"] == (
+            "Discovery est paru en 2001 chez Virgin. Ce label dépend de EMI. Ce label a aussi publié Miles Davis, "
+            "que tu as déjà dans ta bibliothèque. Tu peux y découvrir Massive Attack."
+        )
+        assert by_kind["members"]["sentence"] == "Daft Punk réunit Thomas Bangalter et Guy-Manuel de Homem-Christo."
+        person = by_kind["person"]
+        assert person["ref"] == {"kind": "artist", "id": 8, "name": "Thomas Bangalter", "active": None, "in_library": 0}
+        # Ce que tu possèdes d'abord (Kind of Blue), l'album lui-même exclu.
+        assert [w["title"] for w in person["works"]] == ["Kind of Blue", "Music Sounds Better With You"]
+        assert person["works"][0]["in_library"] and person["works"][0]["spotify_id"] == "al2"
+        assert "Tu as Kind of Blue dans ta bibliothèque." in person["sentence"]
+        assert by_kind["studio"]["sentence"] == "Enregistré à Daft House."
+        assert [d["artist"] for d in story["discoveries"]] == ["Massive Attack", "Stardust"]
+        assert story["text"] is None
+
+        # Deuxième ouverture : tout vient du cache, aucune requête externe.
+        before = len(calls)
+        client.get("/culture/albums/al1")
+        assert len(calls) == before
+
+        assert client.post("/culture/albums/al1/text").status_code == 503  # pas de clé Anthropic
+
+        artist = client.get("/culture/artists/8").status_code
+        assert artist == 404  # fiche absente du faux Discogs
+        label_story = client.get("/culture/labels/5").json()
+        assert [w["title"] for w in label_story["library"]] == ["Discovery", "Kind of Blue"]
+
+
+def test_album_not_on_discogs_and_written_text():
+    calls: list = []
+    with TestClient(_culture_app(calls, anthropic_api_key="AK"), base_url="https://testserver") as client:
+        _login(client, namur=False)
+        client.app.state.discogs_store.put("miles davis|kind of blue", DiscogsMatch(found=False))
+        story = client.get("/culture/albums/al2").json()
+        assert story["found"] is False and story["connections"] == []
+        assert client.get("/culture/albums/inconnu").status_code == 404
+
+        client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(found=True, kind="master", id=100))
+        text = client.post("/culture/albums/al1/text").json()
+        assert text["text"].startswith("## L'album") and text["model"] == "claude-opus-5-5"
+        sent = next(c[1] for c in calls if c[0] == "anthropic")
+        assert sent["model"] == "claude-opus-5-5" and sent["fallbacks"] == "default"
+        assert sent["output_config"] == {"effort": "low"}
+        facts = json.loads(sent["messages"][0]["content"].split("\n", 1)[1].rsplit("\n\n", 1)[0])
+        assert facts["label"]["nom"] == "Virgin"
+        assert facts["label"]["artistes_phares"][1] == {"nom": "Miles Davis", "disques": ["Kind Of Blue"],
+                                                       "dans_ta_bibliotheque": True}
+
+        # Gardé : ni nouvelle requête à Claude, et joint à la fiche.
+        client.post("/culture/albums/al1/text")
+        assert sum(1 for c in calls if c[0] == "anthropic") == 1
+        assert client.get("/culture/albums/al1").json()["text"]["text"] == text["text"]

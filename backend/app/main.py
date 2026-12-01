@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 
+import anthropic
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,13 +12,14 @@ from app.db import create_pool
 from app.discogs.client import RateLimiter
 from app.discogs.service import DiscogsStore, EnrichJob
 from app.offers.service import OffersStore, ScanJob
+from app.culture.sources import CultureCache
 from app.geo import Geocoder
 from app.favorites import FavoritesStore
 from app.offers.ebay import EbayClient
 from app.resale.service import ResaleJob
 from app.resale.store import ResaleStore
 from app.targets import TargetsStore
-from app.routers import auth, discogs, favorites, library, offers, resale, settings as settings_router, targets
+from app.routers import auth, culture, discogs, favorites, library, offers, resale, settings as settings_router, targets
 from app.user_settings import SettingsStore
 from app.repos import PostgresLibraryRepo
 from app.store import InMemoryTokenStore, PostgresTokenStore, TokenStore
@@ -27,6 +29,7 @@ def create_app(
     settings: Settings | None = None,
     store: TokenStore | None = None,
     transport: httpx.AsyncBaseTransport | None = None,  # injecté par les tests
+    anthropic_transport=None,  # transport httpx2 de test pour l'API Claude
 ) -> FastAPI:
     settings = settings or get_settings()
     from app.offers import platforms as platform_config
@@ -57,6 +60,15 @@ def create_app(
         app.state.targets_store = TargetsStore(pool)
         app.state.resale_store = ResaleStore(pool, settings.timezone)
         await app.state.resale_store.load()
+        app.state.culture_cache = CultureCache(pool)
+        if settings.anthropic_api_key:
+            app.state.anthropic = anthropic.AsyncAnthropic(
+                api_key=settings.anthropic_api_key,
+                timeout=120,
+                max_retries=2,
+                http_client=(anthropic.DefaultAsyncHttpxClient(transport=anthropic_transport)
+                             if anthropic_transport is not None else None),
+            )
         app.state.geocoder = Geocoder(app.state.http, settings.geocoder_user_agent, pool)
         await app.state.geocoder.load()
         yield
@@ -64,6 +76,8 @@ def create_app(
             if task and not task.done():
                 task.cancel()
         await app.state.http.aclose()
+        if app.state.anthropic is not None:
+            await app.state.anthropic.close()
         if pool is not None:
             await pool.close()
 
@@ -80,6 +94,7 @@ def create_app(
     app.state.offers_task = None
     app.state.resale_job = ResaleJob()
     app.state.resale_task = None
+    app.state.anthropic = None
 
     app.add_middleware(
         SessionMiddleware,
@@ -106,6 +121,7 @@ def create_app(
     app.include_router(favorites.router)
     app.include_router(targets.router)
     app.include_router(resale.router)
+    app.include_router(culture.router)
 
     @app.get("/health", tags=["meta"])
     async def health():

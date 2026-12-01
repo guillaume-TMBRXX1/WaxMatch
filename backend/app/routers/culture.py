@@ -1,0 +1,130 @@
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app.culture.models import AlbumStory, ArtistStory, LabelStory, StoryText
+from app.culture.service import LibraryIndex, build_album_story, build_artist_story, build_label_story
+from app.culture.sources import Sources
+from app.culture.writer import WriterError, write_story
+from app.deps import get_discogs, get_spotify
+from app.discogs.client import DiscogsClient, DiscogsError
+from app.discogs.service import find_match
+from app.routers.library import load_library
+from app.spotify.client import SpotifyClient
+
+router = APIRouter(prefix="/culture", tags=["culture"])
+
+
+def _sources(request: Request, discogs: DiscogsClient) -> Sources:
+    state = request.app.state
+    return Sources(discogs, state.http, state.culture_cache, state.settings.geocoder_user_agent,
+                   state.settings.culture_cache_days)
+
+
+async def _album(request: Request, spotify: SpotifyClient, spotify_id: str):
+    albums = await load_library(request, spotify, refresh=False)
+    album = next((a for a in albums if spotify_id in (a.spotify_id, *a.duplicates)), None)
+    if album is None:
+        raise HTTPException(status_code=404, detail="Album absent de ta bibliothèque Spotify")
+    return album, LibraryIndex(albums)
+
+
+async def _text(request: Request, match_key: str) -> StoryText | None:
+    cached = await request.app.state.culture_cache.get(f"text:{match_key}", None)
+    return StoryText.model_validate(cached) if isinstance(cached, dict) else None
+
+
+@router.get("/status")
+async def culture_status(request: Request):
+    settings = request.app.state.settings
+    return {"writer": request.app.state.anthropic is not None, "model": settings.anthropic_model,
+            "discogs": bool(settings.discogs_token)}
+
+
+@router.get("/albums/{spotify_id}", response_model=AlbumStory)
+async def album_story(
+    spotify_id: str,
+    request: Request,
+    refresh: bool = False,
+    spotify: SpotifyClient = Depends(get_spotify),
+    discogs: DiscogsClient = Depends(get_discogs),
+):
+    """Histoire d'un album : label, artiste, membres, crédits, et les liens avec ta bibliothèque (gratuit)."""
+    album, index = await _album(request, spotify, spotify_id)
+    store = request.app.state.discogs_store
+    src = _sources(request, discogs)
+    if refresh:
+        src.ttl = 0
+    try:
+        match = store.get(album.match_key)
+        if match is None:
+            match = await find_match(discogs, album, request.app.state.settings.discogs_match_threshold)
+            store.put(album.match_key, match)
+            await store.save()
+        story = await build_album_story(src, index, album, match)
+    except DiscogsError as exc:
+        raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
+    story.text = await _text(request, album.match_key)
+    return story
+
+
+@router.post("/albums/{spotify_id}/text", response_model=StoryText)
+async def album_text(
+    spotify_id: str,
+    request: Request,
+    refresh: bool = False,
+    spotify: SpotifyClient = Depends(get_spotify),
+    discogs: DiscogsClient = Depends(get_discogs),
+):
+    """Chronique rédigée par Claude à partir des faits de la fiche (payant, gardée ensuite)."""
+    client = request.app.state.anthropic
+    if client is None:
+        raise HTTPException(status_code=503, detail="Rédaction non configurée : ajoute le secret ANTHROPIC_API_KEY")
+    album, index = await _album(request, spotify, spotify_id)
+    if not refresh and (cached := await _text(request, album.match_key)):
+        return cached
+    store = request.app.state.discogs_store
+    try:
+        story = await build_album_story(_sources(request, discogs), index, album, store.get(album.match_key))
+    except DiscogsError as exc:
+        raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
+    try:
+        text = await write_story(client, request.app.state.settings.anthropic_model, story)
+    except WriterError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    await request.app.state.culture_cache.put(f"text:{album.match_key}", text.model_dump())
+    return text
+
+
+@router.get("/artists/{artist_id}", response_model=ArtistStory)
+async def artist_story(
+    artist_id: int,
+    request: Request,
+    spotify: SpotifyClient = Depends(get_spotify),
+    discogs: DiscogsClient = Depends(get_discogs),
+):
+    """Fiche d'un artiste ou d'une personne créditée : bio, groupes, disques, crédits."""
+    index = LibraryIndex(await load_library(request, spotify, refresh=False))
+    try:
+        story = await build_artist_story(_sources(request, discogs), index, artist_id)
+    except DiscogsError as exc:
+        raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
+    if story is None:
+        raise HTTPException(status_code=404, detail="Artiste introuvable sur Discogs")
+    return story
+
+
+@router.get("/labels/{label_id}", response_model=LabelStory)
+async def label_story(
+    label_id: int,
+    request: Request,
+    spotify: SpotifyClient = Depends(get_spotify),
+    discogs: DiscogsClient = Depends(get_discogs),
+):
+    """Fiche d'un label : histoire, label parent, artistes phares, ce que tu en as déjà."""
+    index = LibraryIndex(await load_library(request, spotify, refresh=False))
+    try:
+        story = await build_label_story(_sources(request, discogs), index, label_id)
+    except DiscogsError as exc:
+        raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
+    if story is None:
+        raise HTTPException(status_code=404, detail="Label introuvable sur Discogs")
+    return story
