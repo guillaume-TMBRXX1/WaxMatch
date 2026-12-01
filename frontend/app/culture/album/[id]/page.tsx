@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
-import { Bio, CultureLoading, Prose, RefLink, RefList, WikiBlock, WorkList } from "@/components/Culture";
+import { Bio, CultureLoading, Prose, RefLink, RefList, spotifySearch, WikiBlock, WorkList } from "@/components/Culture";
 import { ErrorState } from "@/components/States";
 import { api, ApiError, useApi } from "@/lib/api";
 import type { AlbumStory, CultureStatus, StoryText } from "@/lib/types";
@@ -108,6 +108,7 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
               {card ? <RefLink item={{ kind: "artist", id: card.id, name: s.artist, active: null, in_library: 0 }} /> : s.artist}
             </p>
             <div className="cluster" style={{ marginTop: 10 }}>
+              {!s.in_library && <span className="pill premium">Hors de ta bibliothèque</span>}
               {facts.map((f) => (
                 <span key={f} className="pill">
                   {f}
@@ -120,14 +121,19 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
               ))}
             </div>
             <div className="cluster" style={{ marginTop: 14 }}>
-              <Link className="btn-secondary" href={`/album/${s.spotify_id}`}>
-                Offres vinyles
-              </Link>
-              {s.spotify_url && (
-                <a className="btn-secondary" href={s.spotify_url} target="_blank" rel="noopener noreferrer">
-                  Écouter
-                </a>
+              {s.in_library && (
+                <Link className="btn-secondary" href={`/album/${s.spotify_id}`}>
+                  Offres vinyles
+                </Link>
               )}
+              <a
+                className="btn-secondary"
+                href={s.spotify_url ?? spotifySearch(`${s.artist} ${s.title}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Écouter
+              </a>
               {s.discogs_url && (
                 <a className="btn-secondary" href={s.discogs_url} target="_blank" rel="noopener noreferrer">
                   Discogs

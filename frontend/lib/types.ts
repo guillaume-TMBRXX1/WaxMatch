@@ -283,6 +283,18 @@ export interface CultureWork {
   in_library: boolean;
   artist_in_library: boolean;
   spotify_id: string | null;
+  fiche: string | null;
+}
+
+export interface SearchHit {
+  fiche: string;
+  artist: string;
+  title: string;
+  year: number | null;
+  cover_url: string | null;
+  styles: string[];
+  in_library: boolean;
+  spotify_id: string | null;
 }
 
 export interface Wiki {
@@ -353,6 +365,7 @@ export interface StoryText {
 
 export interface AlbumStory {
   spotify_id: string;
+  in_library: boolean;
   title: string;
   artist: string;
   cover_url: string | null;

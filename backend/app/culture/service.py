@@ -1,6 +1,7 @@
 """Construction des fiches Culture : album, artiste, label, et les liens avec ta bibliothèque."""
 
 import asyncio
+import re
 from collections import defaultdict
 
 from app.culture.markup import clean_name, clean_profile, join_fr
@@ -14,6 +15,7 @@ from app.culture.models import (
     LabelCard,
     LabelStory,
     Person,
+    SearchHit,
     Ref,
     Track,
     Work,
@@ -21,7 +23,7 @@ from app.culture.models import (
 from app.culture.sources import Sources
 from app.discogs.models import DiscogsMatch
 from app.discogs.service import split_discogs_title
-from app.spotify.normalize import LibraryAlbum, artist_key, clean_title, fold
+from app.spotify.normalize import LibraryAlbum, artist_key, clean_title, fold, match_key
 
 VARIOUS_ID = 194  # « Various » sur Discogs (compilations)
 NO_LABEL = ("not on label", "no label", "self-released")
@@ -91,12 +93,18 @@ class LibraryIndex:
     def work(self, artist: str, title: str, year=None, role=None, url=None, artist_id=None) -> Work:
         artist, title = clean_name(artist), (title or "").strip()
         album = self.find(artist, title)
+        fiche = _FICHE_URL.search(url or "")
         return Work(
+            fiche=f"{fiche.group(1)[0]}{fiche.group(2)}" if fiche else None,
             artist=artist, title=title, year=int(year) if str(year or "").isdigit() and int(year) > 0 else None,
             role=role, discogs_url=url, artist_id=artist_id,
             in_library=album is not None, artist_in_library=bool(self.artist_albums(artist)),
             spotify_id=album.spotify_id if album else None,
         )
+
+
+_FICHE_URL = re.compile(r"discogs\.com/(master|release)/(\d+)")
+FICHE = re.compile(r"^([mr])(\d+)$")  # identifiant d'une fiche Discogs dans les adresses du site
 
 
 def _discogs_url(kind: str, id_: int | None) -> str | None:
@@ -266,14 +274,16 @@ async def build_album_story(src: Sources, index: LibraryIndex, album: LibraryAlb
     story = AlbumStory(
         spotify_id=album.spotify_id, title=album.title_clean, artist=album.primary_artist,
         cover_url=album.cover_url, spotify_url=album.spotify_url, year=album.release_year,
-        genres=album.genres, styles=album.styles,
+        genres=album.genres, styles=album.styles, in_library=not FICHE.match(album.spotify_id),
     )
     echo = _library_echo(index, album)
     if echo:
+        plural = "s" if len(echo) > 1 else ""
         story.connections.append(Connection(
             kind="library", title="Dans ta bibliothèque",
-            sentence=f"Tu as aussi {len(echo)} autre{'s' if len(echo) > 1 else ''} album"
-                     f"{'s' if len(echo) > 1 else ''} de {album.primary_artist}.",
+            sentence=(f"Tu as aussi {len(echo)} autre{plural} album{plural} de {album.primary_artist}."
+                      if story.in_library else
+                      f"Tu as déjà {len(echo)} album{plural} de {album.primary_artist} dans ta bibliothèque."),
             works=echo,
         ))
     if not match or not match.found or not match.id:
@@ -436,3 +446,69 @@ async def build_label_story(src: Sources, index: LibraryIndex, label_id: int) ->
             library.append(Work(artist=album.primary_artist, title=album.title_clean, year=album.release_year,
                                 in_library=True, artist_in_library=True, spotify_id=album.spotify_id))
     return LabelStory(card=card, library=library)
+
+
+# --------------------------------------------------------------------------- albums hors bibliothèque
+
+
+def _year(value) -> int | None:
+    return int(value) if str(value or "").isdigit() and int(value) > 0 else None
+
+
+async def search_albums(src: Sources, index: LibraryIndex, query: str, limit: int = 24) -> list[SearchHit]:
+    """N'importe quel album sur Discogs (fiches « master », sinon éditions), ta bibliothèque signalée."""
+    query = query.strip()
+    if len(query) < 2:
+        return []
+    results = ((await src.discogs_get("/database/search", {"q": query, "type": "master", "per_page": limit}))
+               or {}).get("results", [])
+    kind = "m"
+    if not results:
+        results = ((await src.discogs_get("/database/search", {"q": query, "type": "release", "per_page": limit}))
+                   or {}).get("results", [])
+        kind = "r"
+    hits, seen = [], set()
+    for r in results:
+        artist, title = split_discogs_title(r.get("title") or "")
+        artist = clean_name(artist)
+        if not r.get("id") or not title or (artist_key(artist), fold(clean_title(title))) in seen:
+            continue
+        seen.add((artist_key(artist), fold(clean_title(title))))
+        owned = index.find(artist, title)
+        cover = r.get("cover_image") or r.get("thumb")
+        hits.append(SearchHit(
+            fiche=f"{kind}{r['id']}", artist=artist, title=title, year=_year(r.get("year")),
+            cover_url=None if not cover or cover.endswith("spacer.gif") else cover,
+            styles=(r.get("style") or r.get("genre") or [])[:3],
+            in_library=owned is not None, spotify_id=owned.spotify_id if owned else None,
+        ))
+    return hits
+
+
+async def discogs_album(src: Sources, index: LibraryIndex, fiche: str) -> tuple[LibraryAlbum, DiscogsMatch] | None:
+    """Album décrit par sa fiche Discogs ("m123" ou "r123"), qu'il soit dans ta bibliothèque ou non."""
+    m = FICHE.match(fiche)
+    if not m:
+        return None
+    kind, id_ = ("master" if m.group(1) == "m" else "release"), int(m.group(2))
+    data = await src.discogs_get(f"/{kind}s/{id_}")
+    if not data:
+        return None
+    artist = clean_name(next((a.get("name") for a in data.get("artists") or [] if a.get("name")), "")) or "Divers"
+    title = (data.get("title") or "").strip()
+    match = DiscogsMatch(
+        found=True, kind=kind, id=id_, title=title, year=_year(data.get("year")),
+        genres=data.get("genres") or [], styles=data.get("styles") or [],
+        url=data.get("uri") or _discogs_url(kind, id_),
+    )
+    owned = index.find(artist, title)
+    if owned is not None:
+        return owned, match
+    cover = next((i.get("uri") for i in data.get("images") or [] if i.get("uri")), None)
+    album = LibraryAlbum(
+        spotify_id=fiche, title=title, title_clean=clean_title(title) or title, artists=[artist],
+        primary_artist=artist, artist_ids=[], album_type="album", release_year=match.year,
+        cover_url=cover, genres=match.genres, styles=match.styles,
+        match_key=match_key(artist, title), search_query=f"{artist} {title}",
+    )
+    return album, match

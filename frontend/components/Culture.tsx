@@ -37,10 +37,11 @@ export function RefList({ items }: { items: CultureRef[] }) {
 /** Un disque cité : ouvre sa fiche s'il est dans ta bibliothèque, sinon propose Discogs et Spotify. */
 export function WorkItem({ work }: { work: CultureWork }) {
   const label = work.title ? `${work.artist} — ${work.title}` : work.artist;
+  const target = work.spotify_id ?? work.fiche;
   return (
     <li>
-      {work.spotify_id ? (
-        <Link className="ref-link" href={`/culture/album/${work.spotify_id}`} style={{ fontWeight: 700 }}>
+      {target ? (
+        <Link className="ref-link" href={`/culture/album/${target}`} style={{ fontWeight: work.in_library ? 700 : 600 }}>
           {label}
         </Link>
       ) : (

@@ -25,6 +25,7 @@ class Work(BaseModel):
     in_library: bool = False  # cet album précis est dans ta bibliothèque
     artist_in_library: bool = False  # tu as au moins un album de cet artiste
     spotify_id: str | None = None  # album de ta bibliothèque correspondant
+    fiche: str | None = None  # fiche Culture du disque sur Discogs : "m123" (master) ou "r123" (édition)
 
 
 class Wiki(BaseModel):
@@ -110,8 +111,22 @@ class StoryText(BaseModel):
     created_at: float = Field(default_factory=time.time)
 
 
+class SearchHit(BaseModel):
+    """Résultat de recherche Discogs : n'importe quel album, dans ta bibliothèque ou non."""
+
+    fiche: str  # "m123" ou "r123"
+    artist: str
+    title: str
+    year: int | None = None
+    cover_url: str | None = None
+    styles: list[str] = []
+    in_library: bool = False
+    spotify_id: str | None = None
+
+
 class AlbumStory(BaseModel):
-    spotify_id: str
+    spotify_id: str  # identifiant Spotify, ou fiche Discogs ("m123") pour un album hors bibliothèque
+    in_library: bool = True
     title: str
     artist: str
     cover_url: str | None = None
