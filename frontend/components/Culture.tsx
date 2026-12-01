@@ -114,23 +114,52 @@ export function WikiBlock({ wiki }: { wiki: Wiki | null }) {
   );
 }
 
-/** Biographie Discogs, repliée si elle est longue. */
-export function Bio({ text, title = "Biographie Discogs" }: { text: string; title?: string }) {
+/** Biographie Discogs, en français si une traduction existe (original à un clic), repliée si longue. */
+export function Bio({
+  text,
+  translated,
+  title = "Biographie Discogs",
+}: {
+  text: string;
+  translated?: string | null;
+  title?: string;
+}) {
   const [open, setOpen] = useState(false);
+  const [original, setOriginal] = useState(false);
   if (!text) return null;
-  const long = text.length > 600;
-  const shown = long && !open ? `${text.slice(0, 480).replace(/\s+\S*$/, "")}…` : text;
+  const current = translated && !original ? translated : text;
+  const long = current.length > 600;
+  const shown = long && !open ? `${current.slice(0, 480).replace(/\s+\S*$/, "")}…` : current;
   return (
     <div className="panel">
-      <span className="label">{title}</span>
-      <div style={{ marginTop: 8 }}>
+      <div className="cluster" style={{ justifyContent: "space-between" }}>
+        <span className="label">{title}</span>
+        {translated && (
+          <button
+            type="button"
+            className="ref-link"
+            style={{ background: "none", border: 0, padding: 0, cursor: "pointer", fontSize: 13, color: "var(--ink-2)" }}
+            onClick={() => setOriginal(!original)}
+          >
+            {original ? "Voir la traduction" : "Voir l'original"}
+          </button>
+        )}
+      </div>
+      <div style={{ marginTop: 8 }} lang={translated && !original ? "fr" : undefined}>
         <Prose text={shown} />
       </div>
-      {long && (
-        <button type="button" className="btn-secondary" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? "Replier" : "Lire la suite"}
-        </button>
-      )}
+      <div className="cluster" style={{ justifyContent: "space-between" }}>
+        {long ? (
+          <button type="button" className="btn-secondary" onClick={() => setOpen(!open)} aria-expanded={open}>
+            {open ? "Replier" : "Lire la suite"}
+          </button>
+        ) : (
+          <span />
+        )}
+        {translated && !original && (
+          <span style={{ color: "var(--ink-3)", fontSize: 12 }}>Traduction automatique</span>
+        )}
+      </div>
     </div>
   );
 }

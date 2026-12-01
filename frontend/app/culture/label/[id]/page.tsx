@@ -47,7 +47,7 @@ export default function LabelCulturePage({ params }: { params: Promise<{ id: str
       <div className="culture-grid">
         <div className="stack">
           <WikiBlock wiki={card.wiki} />
-          <Bio text={card.profile} title="Histoire du label (Discogs)" />
+          <Bio text={card.profile} translated={card.profile_fr} title="Histoire du label (Discogs)" />
           {card.sublabels.length > 0 && (
             <div>
               <span className="label">Sous-labels</span>

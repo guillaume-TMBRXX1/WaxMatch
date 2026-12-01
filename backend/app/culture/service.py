@@ -115,7 +115,8 @@ async def artist_card(src: Sources, index: LibraryIndex, artist_id: int, with_wi
         id=artist_id,
         name=clean_name(data.get("name")),
         real_name=data.get("realname") or None,
-        profile=clean_profile(data.get("profile"), 4000),
+        profile=(profile := clean_profile(data.get("profile"), 4000)),
+        profile_fr=await src.french(profile),
         wiki=await src.wikipedia(links) if with_wiki else None,
         members=[index.ref("artist", m.get("id"), m.get("name"), m.get("active")) for m in data.get("members") or []],
         groups=[index.ref("artist", g.get("id"), g.get("name"), g.get("active")) for g in data.get("groups") or []],
@@ -163,7 +164,8 @@ async def label_card(src: Sources, index: LibraryIndex, label_id: int, exclude_a
     return LabelCard(
         id=label_id,
         name=name,
-        profile=clean_profile(data.get("profile"), 3000),
+        profile=(profile := clean_profile(data.get("profile"), 3000)),
+        profile_fr=await src.french(profile),
         wiki=await src.wikipedia(links) if with_wiki else None,
         parent=Ref(kind="label", id=parent.get("id"), name=clean_name(parent.get("name"))) if parent else None,
         sublabels=[Ref(kind="label", id=s.get("id"), name=clean_name(s.get("name")))
@@ -315,7 +317,7 @@ async def build_album_story(src: Sources, index: LibraryIndex, album: LibraryAlb
     artist_task = artist_card(src, index, main_id) if main_id else asyncio.sleep(0, None)
     label_task = (label_card(src, index, label_info["id"], album.primary_artist) if label_info
                   else asyncio.sleep(0, None))
-    story.artist_card, story.label = await artist_task, await label_task
+    story.artist_card, story.label = await asyncio.gather(artist_task, label_task)  # traductions en parallèle
 
     # Personnes à suivre : production, écriture, arrangements (hors artiste principal), 3 au plus.
     explore: list[Person] = []
