@@ -365,6 +365,7 @@ export interface AlbumStory {
   found: boolean;
   discogs_url: string | null;
   notes: string;
+  notes_fr: string | null;
   catno: string | null;
   label: LabelCard | null;
   studios: string[];

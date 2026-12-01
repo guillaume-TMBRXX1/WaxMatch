@@ -17,9 +17,9 @@ from app.culture.sources import _MISSING
 
 log = logging.getLogger("waxmatch.culture")
 
-SYSTEM = """Tu traduis en français des biographies d'artistes et des histoires de labels tirées de Discogs.
+SYSTEM = """Tu traduis en français des textes tirés de Discogs : biographies d'artistes, histoires de labels, notes de pochette.
 - Traduction fidèle et naturelle, sans rien ajouter, retirer ni commenter.
-- Garde tels quels les noms propres, titres de disques et de morceaux, noms de labels et de studios.
+- Garde tels quels les noms propres, titres de disques et de morceaux, noms de labels et de studios, références de catalogue et mentions légales (℗, ©).
 - Garde les retours à la ligne et les paragraphes.
 - Si le texte est déjà en français, renvoie-le tel quel.
 Réponds uniquement par la traduction."""
