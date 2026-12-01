@@ -162,3 +162,18 @@ class ArtistStory(BaseModel):
 class LabelStory(BaseModel):
     card: LabelCard
     library: list[Work] = []
+
+
+class SpotifyCandidate(BaseModel):
+    """Album Spotify proposé pour l'ajout à ta bibliothèque."""
+
+    spotify_id: str
+    title: str
+    artist: str
+    year: int | None = None
+    album_type: str | None = None
+    total_tracks: int | None = None
+    cover_url: str | None = None
+    url: str | None = None
+    score: float = 0  # ressemblance avec l'album de la fiche (0 à 100)
+    in_library: bool = False

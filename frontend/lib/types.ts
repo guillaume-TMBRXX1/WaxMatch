@@ -408,3 +408,16 @@ export interface CultureStatus {
   translator: "deepl" | "claude" | null;
   discogs: boolean;
 }
+
+export interface SpotifyCandidate {
+  spotify_id: string;
+  title: string;
+  artist: string;
+  year: number | null;
+  album_type: string | null;
+  total_tracks: number | null;
+  cover_url: string | null;
+  url: string | null;
+  score: number;
+  in_library: boolean;
+}

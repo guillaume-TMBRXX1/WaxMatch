@@ -40,6 +40,8 @@ Spotify-to-Vinyl Smart Matcher : ta bibliothèque Spotify associée aux meilleur
 | GET | `/culture/albums/{spotify_id}` | Histoire d'un album : label (et ses artistes phares), artiste, membres, crédits par catégorie, pistes, « fils à tirer » vers d'autres disques, comparés à ta bibliothèque (Discogs + Wikipedia, gratuit, gardé 30 jours). Biographies et histoires de labels traduites en français (`DEEPL_API_KEY`, sinon Claude), une fois par texte |
 | POST | `/culture/albums/{spotify_id}/text` | Chronique rédigée par Claude à partir des seuls faits de la fiche (`ANTHROPIC_API_KEY`, gardée ensuite) |
 | GET | `/culture/search?q=` | Cherche n'importe quel album sur Discogs ; ceux de ta bibliothèque sont signalés. Sa fiche s'ouvre avec `/culture/albums/m{id}` (master) ou `r{id}` (édition) |
+| GET | `/culture/albums/{id}/spotify` | Versions Spotify d'un album hors bibliothèque, la plus ressemblante d'abord |
+| POST | `/culture/spotify/{album_id}/save` | Ajoute l'album à ta bibliothèque Spotify (droit `user-library-modify` : se reconnecter une fois) |
 | GET | `/culture/artists/{id}`, `/culture/labels/{id}`, `/culture/status` | Fiches artiste (bio, groupes, discographie, crédits) et label (histoire, sous-labels, artistes) |
 | GET | `/health` | Contrôle de santé : état de la base, nombre d'utilisateurs et de correspondances Discogs |
 

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.culture.models import AlbumStory, ArtistStory, LabelStory, SearchHit, StoryText
+from app.culture.models import AlbumStory, ArtistStory, LabelStory, SearchHit, SpotifyCandidate, StoryText
 from app.culture.service import (
     FICHE,
     LibraryIndex,
@@ -16,7 +16,8 @@ from app.deps import get_discogs, get_spotify
 from app.discogs.client import DiscogsClient, DiscogsError
 from app.discogs.service import find_match
 from app.routers.library import load_library
-from app.spotify.client import SpotifyClient
+from app.spotify.client import SpotifyAPIError, SpotifyClient
+from app.spotify.normalize import artist_key, clean_title, fold, similarity
 
 router = APIRouter(prefix="/culture", tags=["culture"])
 
@@ -111,6 +112,58 @@ async def album_text(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     await request.app.state.culture_cache.put(f"text:{album.match_key}", text.model_dump())
     return text
+
+
+@router.get("/albums/{spotify_id}/spotify", response_model=list[SpotifyCandidate])
+async def spotify_candidates(
+    spotify_id: str,
+    request: Request,
+    spotify: SpotifyClient = Depends(get_spotify),
+    discogs: DiscogsClient = Depends(get_discogs),
+):
+    """Versions Spotify de l'album d'une fiche, la plus ressemblante d'abord (pour l'ajouter à ta bibliothèque)."""
+    album, index, _ = await _album(request, spotify, spotify_id, discogs)
+    owned = {a.spotify_id for a in index.by_album.values()} | {d for a in index.by_album.values() for d in a.duplicates}
+    try:
+        items = await spotify.search_albums(f"album:{album.title_clean} artist:{album.primary_artist}")
+        if not items:
+            items = await spotify.search_albums(f"{album.primary_artist} {album.title_clean}")
+    except SpotifyAPIError as exc:
+        raise HTTPException(status_code=502, detail=f"Recherche Spotify impossible ({exc.status})") from exc
+    candidates = []
+    for item in items:
+        artist = ", ".join(a.get("name", "") for a in item.get("artists") or [])
+        title = item.get("name") or ""
+        score = min(similarity(fold(clean_title(title)), fold(album.title_clean)),
+                    max((similarity(artist_key(a.get("name", "")), artist_key(album.primary_artist))
+                         for a in item.get("artists") or []), default=0))
+        year = (item.get("release_date") or "")[:4]
+        candidates.append(SpotifyCandidate(
+            spotify_id=item["id"], title=title, artist=artist, year=int(year) if year.isdigit() else None,
+            album_type=item.get("album_type"), total_tracks=item.get("total_tracks"),
+            cover_url=next((i.get("url") for i in item.get("images") or [] if i.get("url")), None),
+            url=(item.get("external_urls") or {}).get("spotify"), score=round(score, 1),
+            in_library=item["id"] in owned,
+        ))
+    candidates.sort(key=lambda c: (-c.score, c.album_type != "album"))
+    return [c for c in candidates if c.score >= 60][:5]
+
+
+@router.post("/spotify/{album_id}/save")
+async def save_to_library(album_id: str, request: Request, spotify: SpotifyClient = Depends(get_spotify)):
+    """Ajoute un album Spotify à ta bibliothèque, puis recharge celle-ci ; renvoie l'identifiant de sa fiche."""
+    if "user-library-modify" not in spotify.tokens.scope.split():
+        raise HTTPException(status_code=403, detail="reconnexion : autorise l'ajout d'albums en te reconnectant à Spotify")
+    try:
+        await spotify.save_album(album_id)
+    except SpotifyAPIError as exc:
+        if exc.status == 403:
+            raise HTTPException(status_code=403, detail="Spotify refuse l'ajout : reconnecte-toi à Spotify, "
+                                                        "puis réessaie") from exc
+        raise HTTPException(status_code=502, detail=f"Ajout impossible ({exc.status})") from exc
+    albums = await load_library(request, spotify, refresh=True)
+    album = next((a for a in albums if album_id in (a.spotify_id, *a.duplicates)), None)
+    return {"saved": True, "spotify_id": album.spotify_id if album else album_id, "total": len(albums)}
 
 
 @router.get("/search", response_model=list[SearchHit])

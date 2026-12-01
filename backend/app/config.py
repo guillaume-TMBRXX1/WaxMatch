@@ -13,7 +13,8 @@ class Settings(BaseSettings):
     spotify_client_secret: str
     spotify_redirect_uri: str
     # user-library-read : albums sauvegardés ; user-top-read : affinité (tri "ce que j'écoute le plus").
-    spotify_scopes: str = "user-library-read user-top-read"
+    # user-library-modify : ajouter un album à ta bibliothèque depuis l'onglet Culture.
+    spotify_scopes: str = "user-library-read user-library-modify user-top-read"
 
     frontend_url: str = "http://127.0.0.1:3000"
     cors_origins: list[str] = []

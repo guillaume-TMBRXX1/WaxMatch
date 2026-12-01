@@ -87,6 +87,23 @@ class SpotifyClient:
             url = page.get("next")  # l'URL "next" contient déjà offset/limit
             params = None
 
+    async def search_albums(self, query: str, limit: int = 8) -> list[dict]:
+        """Recherche d'albums Spotify (au plus 10 par page en Development Mode)."""
+        data = await self.request("GET", "/search", params={"q": query, "type": "album", "limit": min(limit, 10)})
+        return [a for a in ((data or {}).get("albums") or {}).get("items") or [] if a]
+
+    async def save_album(self, album_id: str) -> None:
+        """Ajoute un album à ta bibliothèque (scope user-library-modify).
+
+        Endpoint générique PUT /me/library (URI Spotify) depuis février 2026 ; repli sur l'ancien PUT /me/albums.
+        """
+        try:
+            await self.request("PUT", "/me/library", params={"uris": f"spotify:album:{album_id}"})
+        except SpotifyAPIError as exc:
+            if exc.status not in (404, 405):
+                raise
+            await self.request("PUT", "/me/albums", params={"ids": album_id})
+
     async def get_artists(self, artist_ids: list[str]) -> dict[str, dict]:
         """Récupère les artistes (pour leurs genres).
 
