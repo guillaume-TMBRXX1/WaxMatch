@@ -57,6 +57,9 @@ RELEASE_11 = {
 }
 
 
+SAVED: list = []
+
+
 def fake_culture(calls: list):
     def handler(request: httpx.Request) -> httpx.Response:
         host, path, params = request.url.host, request.url.path, request.url.params
@@ -134,6 +137,27 @@ def fake_culture(calls: list):
             assert body["target_lang"] == "FR"
             return httpx.Response(200, json={"translations": [
                 {"detected_source_language": "EN", "text": "FR: " + body["text"][0]}]})
+        if host == "api.spotify.com" and path == "/v1/search":
+            assert params["type"] == "album" and int(params["limit"]) <= 10
+            return httpx.Response(200, json={"albums": {"items": [
+                {"id": "sp9", "name": "Music Sounds Better With You (Remixes)", "album_type": "single",
+                 "artists": [{"name": "Stardust"}], "release_date": "1998-07-01", "images": []},
+                {"id": "sp1", "name": "Music Sounds Better With You", "album_type": "album", "total_tracks": 4,
+                 "artists": [{"name": "Stardust"}], "release_date": "1998",
+                 "images": [{"url": "https://i.scdn.co/x.jpg"}], "external_urls": {"spotify": "https://open/sp1"}},
+                {"id": "sp5", "name": "Autre chose", "album_type": "album", "artists": [{"name": "Quelqu'un"}],
+                 "release_date": "2010"},
+            ]}})
+        if host == "api.spotify.com" and path == "/v1/me/library":
+            assert request.method == "PUT" and params["uris"] == "spotify:album:sp1"
+            SAVED.append("sp1")
+            return httpx.Response(200)
+        if host == "api.spotify.com" and path == "/v1/me/albums" and SAVED:
+            data = fake_spotify(request).json()
+            data["items"].append({"added_at": "2026-12-01T00:00:00Z", "album": {
+                "id": "sp1", "name": "Music Sounds Better With You", "album_type": "album", "release_date": "1998",
+                "artists": [{"id": "ar9", "name": "Stardust"}], "images": []}})
+            return httpx.Response(200, json=data)
         return fake_spotify(request)
 
     return handler
@@ -309,3 +333,27 @@ def test_search_any_album_and_open_its_story():
         owned = client.get("/culture/albums/m100").json()
         assert owned["spotify_id"] == "al1" and owned["in_library"] is True
         assert client.get("/culture/albums/m999").status_code == 404
+
+
+def test_add_album_to_spotify_library_from_culture():
+    SAVED.clear()
+    calls: list = []
+    with TestClient(_culture_app(calls), base_url="https://testserver") as client:
+        _login(client, namur=False)
+        candidates = client.get("/culture/albums/m200/spotify").json()
+        # La version la plus ressemblante d'abord ; l'album sans rapport est écarté.
+        assert [c["spotify_id"] for c in candidates] == ["sp1", "sp9"]
+        assert candidates[0]["score"] == 100 and candidates[0]["year"] == 1998 and not candidates[0]["in_library"]
+
+        # Jeton obtenu avant l'ajout du droit d'écriture : il faut se reconnecter.
+        r = client.post("/culture/spotify/sp1/save")
+        assert r.status_code == 403 and r.json()["detail"].startswith("reconnexion")
+        assert not SAVED
+
+        for tokens in client.app.state.store._data.values():  # comme après une reconnexion
+            tokens.scope = "user-library-read user-library-modify"
+        r = client.post("/culture/spotify/sp1/save").json()
+        assert r == {"saved": True, "spotify_id": "sp1", "total": 3} and SAVED == ["sp1"]
+        # L'album fait désormais partie de la bibliothèque : sa fiche Discogs renvoie vers lui.
+        assert client.get("/culture/albums/m200").json()["in_library"] is True
+    SAVED.clear()

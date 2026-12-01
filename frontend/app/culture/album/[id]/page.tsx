@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { Bio, CultureLoading, Prose, RefLink, RefList, spotifySearch, WikiBlock, WorkList } from "@/components/Culture";
 import { ErrorState } from "@/components/States";
 import { api, ApiError, useApi } from "@/lib/api";
-import type { AlbumStory, CultureStatus, StoryText } from "@/lib/types";
+import type { AlbumStory, CultureStatus, SpotifyCandidate, StoryText } from "@/lib/types";
 
 const KIND_LABEL: Record<string, string> = {
   label: "Label",
@@ -15,6 +16,111 @@ const KIND_LABEL: Record<string, string> = {
   studio: "Studio",
   library: "Ta bibliothèque",
 };
+
+const TYPE_LABEL: Record<string, string> = { album: "Album", single: "Single / EP", compilation: "Compilation" };
+
+/** Ajout à ta bibliothèque Spotify d'un album trouvé hors bibliothèque. */
+function AddToLibrary({ story }: { story: AlbumStory }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [candidates, setCandidates] = useState<SpotifyCandidate[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reconnect, setReconnect] = useState(false);
+
+  async function show() {
+    setOpen(true);
+    setError(null);
+    setBusy("search");
+    try {
+      setCandidates(await api<SpotifyCandidate[]>(`/culture/albums/${story.spotify_id}/spotify`));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function save(c: SpotifyCandidate) {
+    setBusy(c.spotify_id);
+    setError(null);
+    try {
+      const r = await api<{ spotify_id: string }>(`/culture/spotify/${c.spotify_id}/save`, { method: "POST" });
+      router.replace(`/culture/album/${r.spotify_id}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) setReconnect(true);
+      setError(e instanceof ApiError ? e.message.replace(/^reconnexion : /, "") : String(e));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <div className="cluster" style={{ justifyContent: "space-between", gap: 12 }}>
+        <div style={{ flex: "1 1 260px" }}>
+          <span className="label">Hors de ta bibliothèque</span>
+          <p style={{ margin: "6px 0 0", color: "var(--ink-2)" }}>
+            Ajoute cet album à tes albums Spotify : il rejoindra WaxMatch (offres vinyles, liens Culture).
+          </p>
+        </div>
+        {!open && (
+          <button type="button" className="btn" onClick={show}>
+            Ajouter à ma bibliothèque
+          </button>
+        )}
+      </div>
+      {open && busy === "search" && <p style={{ marginBottom: 0 }}>Recherche sur Spotify…</p>}
+      {candidates && candidates.length === 0 && (
+        <p style={{ marginBottom: 0 }}>
+          Introuvable sur Spotify.{" "}
+          <a className="ref-link" href={spotifySearch(`${story.artist} ${story.title}`)} target="_blank" rel="noopener noreferrer">
+            Chercher dans Spotify
+          </a>
+        </p>
+      )}
+      {candidates && candidates.length > 0 && (
+        <ul className="work-list" style={{ marginTop: 14, gap: 10 }}>
+          {candidates.map((c) => (
+            <li key={c.spotify_id} style={{ alignItems: "center" }}>
+              {c.cover_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={c.cover_url} alt="" width={48} height={48} style={{ borderRadius: 6, flex: "none" }} />
+              ) : (
+                <span className="skeleton" style={{ width: 48, height: 48, borderRadius: 6, flex: "none" }} />
+              )}
+              <span style={{ flex: "1 1 150px", minWidth: 0 }}>
+                <span style={{ fontWeight: 700, display: "block" }}>{c.title}</span>
+                <span style={{ color: "var(--ink-2)", fontSize: 13 }}>
+                  {c.artist}
+                  {c.year ? ` · ${c.year}` : ""}
+                  {c.album_type ? ` · ${TYPE_LABEL[c.album_type] ?? c.album_type}` : ""}
+                  {c.total_tracks ? ` · ${c.total_tracks} titres` : ""}
+                </span>
+              </span>
+              {c.in_library ? (
+                <span className="pill premium">Déjà ajouté</span>
+              ) : (
+                <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => save(c)}>
+                  {busy === c.spotify_id ? "Ajout…" : "Ajouter"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p className="negative" role="alert" style={{ marginBottom: 0 }}>
+          {error}{" "}
+          {reconnect && (
+            <a className="ref-link" href="/api/auth/login">
+              Se reconnecter à Spotify
+            </a>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
 
 function WrittenText({ story, status }: { story: AlbumStory; status: CultureStatus | null }) {
   const [text, setText] = useState<StoryText | null>(story.text);
@@ -162,6 +268,7 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
       )}
 
       <div className="stack" style={{ gap: 24 }}>
+        {!s.in_library && <AddToLibrary story={s} />}
         <WrittenText story={s} status={status.data} />
 
         {s.connections.length > 0 && (
