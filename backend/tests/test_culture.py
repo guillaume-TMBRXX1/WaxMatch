@@ -63,7 +63,14 @@ def fake_culture(calls: list):
         calls.append((host, path))
         if host == "api.discogs.com":
             if path == "/masters/100":
-                return httpx.Response(200, json={"id": 100, "main_release": 11, "year": 2001})
+                return httpx.Response(200, json={"id": 100, "main_release": 11, "year": 2001, "title": "Discovery",
+                                                 "artists": [{"id": 1, "name": "Daft Punk"}]})
+            if path == "/masters/200":
+                return httpx.Response(200, json={
+                    "id": 200, "main_release": 11, "year": 1998, "title": "Music Sounds Better With You",
+                    "artists": [{"id": 8, "name": "Stardust (4)"}], "styles": ["French House"],
+                    "images": [{"uri": "https://i.discogs.com/stardust.jpg"}],
+                    "uri": "https://www.discogs.com/master/200"})
             if path == "/releases/11":
                 return httpx.Response(200, json=RELEASE_11)
             if path == "/artists/1":
@@ -79,6 +86,20 @@ def fake_culture(calls: list):
                     "parent_label": {"id": 50, "name": "EMI"}, "sublabels": [{"id": 51, "name": "Hut"}],
                 })
             if path == "/database/search":
+                if params.get("q") == "stardust":
+                    if params["type"] == "master":
+                        return httpx.Response(200, json={"results": []})  # pas de master : repli sur les éditions
+                    return httpx.Response(200, json={"results": [
+                        {"id": 300, "title": "Stardust (4) - Music Sounds Better With You", "year": "1998",
+                         "cover_image": "https://i.discogs.com/s.jpg", "style": ["French House"]},
+                    ]})
+                if params.get("q") == "discovery":
+                    return httpx.Response(200, json={"results": [
+                        {"id": 100, "title": "Daft Punk - Discovery", "year": "2001",
+                         "cover_image": "https://st.discogs.com/images/spacer.gif"},
+                        {"id": 200, "title": "Stardust (4) - Music Sounds Better With You", "year": "1998"},
+                        {"id": 201, "title": "Stardust - Music Sounds Better With You", "year": "1998"},
+                    ]})
                 if "label" not in params:  # recherche de correspondances lancée par la bibliothèque
                     return httpx.Response(200, json={"results": []})
                 assert params["label"] == "Virgin" and params["type"] == "master"
@@ -262,3 +283,29 @@ def test_discogs_texts_translated_once_with_deepl_or_claude():
         client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(found=True, kind="master", id=100))
         assert client.get("/culture/status").json()["translator"] is None
         assert client.get("/culture/albums/al1").json()["label"]["profile_fr"] is None
+
+
+def test_search_any_album_and_open_its_story():
+    calls: list = []
+    with TestClient(_culture_app(calls), base_url="https://testserver") as client:
+        _login(client, namur=False)
+        assert client.get("/culture/search", params={"q": "a"}).json() == []
+        hits = client.get("/culture/search", params={"q": "discovery"}).json()
+        # Doublons d'un même album fusionnés, ta bibliothèque signalée, image vide ignorée.
+        assert [(h["fiche"], h["in_library"], h["spotify_id"]) for h in hits] == [("m100", True, "al1"), ("m200", False, None)]
+        assert hits[0]["cover_url"] is None and hits[1]["artist"] == "Stardust"
+        fallback = client.get("/culture/search", params={"q": "stardust"}).json()
+        assert [h["fiche"] for h in fallback] == ["r300"] and fallback[0]["styles"] == ["French House"]
+
+        story = client.get("/culture/albums/m200").json()
+        assert story["spotify_id"] == "m200" and story["in_library"] is False
+        assert story["title"] == "Music Sounds Better With You" and story["artist"] == "Stardust"
+        assert story["year"] == 1998 and story["cover_url"] == "https://i.discogs.com/stardust.jpg"
+        assert story["found"] and story["label"]["name"] == "Virgin"  # édition principale lue comme d'habitude
+        # Les disques cités ouvrent à leur tour leur fiche Culture.
+        person = next(c for c in story["connections"] if c["kind"] == "person")
+        assert "r201" in {w["fiche"] for w in person["works"]}
+
+        owned = client.get("/culture/albums/m100").json()
+        assert owned["spotify_id"] == "al1" and owned["in_library"] is True
+        assert client.get("/culture/albums/m999").status_code == 404

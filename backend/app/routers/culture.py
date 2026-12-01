@@ -1,7 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.culture.models import AlbumStory, ArtistStory, LabelStory, StoryText
-from app.culture.service import LibraryIndex, build_album_story, build_artist_story, build_label_story
+from app.culture.models import AlbumStory, ArtistStory, LabelStory, SearchHit, StoryText
+from app.culture.service import (
+    FICHE,
+    LibraryIndex,
+    build_album_story,
+    build_artist_story,
+    build_label_story,
+    discogs_album,
+    search_albums,
+)
 from app.culture.sources import Sources
 from app.culture.writer import WriterError, write_story
 from app.deps import get_discogs, get_spotify
@@ -19,12 +27,22 @@ def _sources(request: Request, discogs: DiscogsClient) -> Sources:
                    state.settings.culture_cache_days, state.translator)
 
 
-async def _album(request: Request, spotify: SpotifyClient, spotify_id: str):
+async def _album(request: Request, spotify: SpotifyClient, spotify_id: str, discogs: DiscogsClient):
+    """Album de ta bibliothèque (identifiant Spotify), ou n'importe quel album par sa fiche Discogs ("m123")."""
     albums = await load_library(request, spotify, refresh=False)
+    index = LibraryIndex(albums)
+    if FICHE.match(spotify_id):
+        try:
+            found = await discogs_album(_sources(request, discogs), index, spotify_id)
+        except DiscogsError as exc:
+            raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
+        if found is None:
+            raise HTTPException(status_code=404, detail="Album introuvable sur Discogs")
+        return found[0], index, found[1]
     album = next((a for a in albums if spotify_id in (a.spotify_id, *a.duplicates)), None)
     if album is None:
         raise HTTPException(status_code=404, detail="Album absent de ta bibliothèque Spotify")
-    return album, LibraryIndex(albums)
+    return album, index, None
 
 
 async def _text(request: Request, match_key: str) -> StoryText | None:
@@ -49,13 +67,13 @@ async def album_story(
     discogs: DiscogsClient = Depends(get_discogs),
 ):
     """Histoire d'un album : label, artiste, membres, crédits, et les liens avec ta bibliothèque (gratuit)."""
-    album, index = await _album(request, spotify, spotify_id)
+    album, index, match = await _album(request, spotify, spotify_id, discogs)
     store = request.app.state.discogs_store
     src = _sources(request, discogs)
     if refresh:
         src.ttl = 0
     try:
-        match = store.get(album.match_key)
+        match = match or store.get(album.match_key)
         if match is None:
             match = await find_match(discogs, album, request.app.state.settings.discogs_match_threshold)
             store.put(album.match_key, match)
@@ -79,12 +97,12 @@ async def album_text(
     client = request.app.state.anthropic
     if client is None:
         raise HTTPException(status_code=503, detail="Rédaction non configurée : ajoute le secret ANTHROPIC_API_KEY")
-    album, index = await _album(request, spotify, spotify_id)
+    album, index, match = await _album(request, spotify, spotify_id, discogs)
     if not refresh and (cached := await _text(request, album.match_key)):
         return cached
     store = request.app.state.discogs_store
     try:
-        story = await build_album_story(_sources(request, discogs), index, album, store.get(album.match_key))
+        story = await build_album_story(_sources(request, discogs), index, album, match or store.get(album.match_key))
     except DiscogsError as exc:
         raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
     try:
@@ -93,6 +111,21 @@ async def album_text(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     await request.app.state.culture_cache.put(f"text:{album.match_key}", text.model_dump())
     return text
+
+
+@router.get("/search", response_model=list[SearchHit])
+async def search(
+    request: Request,
+    q: str,
+    spotify: SpotifyClient = Depends(get_spotify),
+    discogs: DiscogsClient = Depends(get_discogs),
+):
+    """Cherche n'importe quel album sur Discogs (gratuit) ; ceux de ta bibliothèque sont signalés."""
+    index = LibraryIndex(await load_library(request, spotify, refresh=False))
+    try:
+        return await search_albums(_sources(request, discogs), index, q)
+    except DiscogsError as exc:
+        raise HTTPException(status_code=502, detail=f"Discogs indisponible : {exc}") from exc
 
 
 @router.get("/artists/{artist_id}", response_model=ArtistStory)
