@@ -317,7 +317,9 @@ async def build_album_story(src: Sources, index: LibraryIndex, album: LibraryAlb
     artist_task = artist_card(src, index, main_id) if main_id else asyncio.sleep(0, None)
     label_task = (label_card(src, index, label_info["id"], album.primary_artist) if label_info
                   else asyncio.sleep(0, None))
-    story.artist_card, story.label = await asyncio.gather(artist_task, label_task)  # traductions en parallèle
+    story.artist_card, story.label, story.notes_fr = await asyncio.gather(  # traductions en parallèle
+        artist_task, label_task, src.french(story.notes)
+    )
 
     # Personnes à suivre : production, écriture, arrangements (hors artiste principal), 3 au plus.
     explore: list[Person] = []

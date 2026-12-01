@@ -124,6 +124,7 @@ class AlbumStory(BaseModel):
     found: bool = False  # trouvé sur Discogs
     discogs_url: str | None = None
     notes: str = ""
+    notes_fr: str | None = None  # traduction française des notes de pochette
     catno: str | None = None
     label: LabelCard | None = None
     studios: list[str] = []

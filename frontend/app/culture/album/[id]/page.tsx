@@ -229,7 +229,7 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
                 <Bio text={s.label.profile} translated={s.label.profile_fr} title="Histoire du label (Discogs)" />
               </section>
             )}
-            {s.notes && <Bio text={s.notes} title="Notes de pochette (Discogs)" />}
+            {s.notes && <Bio text={s.notes} translated={s.notes_fr} title="Notes de pochette (Discogs)" />}
           </div>
 
           <div className="stack">

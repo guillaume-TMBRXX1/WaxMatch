@@ -239,11 +239,12 @@ def test_discogs_texts_translated_once_with_deepl_or_claude():
         assert story["artist_card"]["profile"] == "French duo formed by Thomas Bangalter."
         assert story["artist_card"]["profile_fr"] == "FR: French duo formed by Thomas Bangalter."
         assert story["label"]["profile_fr"] == "FR: British label."
-        assert sum(1 for c in calls if c[0] == "deepl") == 2
+        assert story["notes_fr"] == "FR: Recorded at Daft Punk's studio."
+        assert sum(1 for c in calls if c[0] == "deepl") == 3
         # Fiche label ouverte ensuite, puis album rouvert : traductions reprises du cache.
         assert client.get("/culture/labels/5").json()["card"]["profile_fr"] == "FR: British label."
         client.get("/culture/albums/al1")
-        assert sum(1 for c in calls if c[0] == "deepl") == 2
+        assert sum(1 for c in calls if c[0] == "deepl") == 3
 
     calls = []
     with TestClient(_culture_app(calls, anthropic_api_key="AK"), base_url="https://testserver") as client:
@@ -253,7 +254,7 @@ def test_discogs_texts_translated_once_with_deepl_or_claude():
         story = client.get("/culture/albums/al1").json()
         assert story["label"]["profile_fr"] == "Traduit : British label."
         sent = [c[1] for c in calls if c[0] == "translate"]
-        assert len(sent) == 2 and all(b["model"] == "claude-opus-5-5" for b in sent)
+        assert len(sent) == 3 and all(b["model"] == "claude-opus-5-5" for b in sent)
 
     calls = []
     with TestClient(_culture_app(calls), base_url="https://testserver") as client:  # aucun moteur
