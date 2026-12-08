@@ -1,0 +1,192 @@
+{
+ "../sortie/lecteurs/platine_optique_assemblage.png": {
+  "items": [
+   {
+    "url": "asm/socle_optique.stl",
+    "color": "#d9d4c7"
+   },
+   {
+    "url": "asm/barre_lumineuse.stl",
+    "color": "#fff3c4"
+   },
+   {
+    "url": "asm/moyeu_optique.stl",
+    "color": "#8e8e93"
+   },
+   {
+    "url": "sortie/demo/disque_optique_45t.stl",
+    "color": "#1d1d1f",
+    "pos": [
+     0,
+     0,
+     10
+    ],
+    "rough": 0.35
+   },
+   {
+    "url": "asm/chariot.stl",
+    "color": "#c8553d",
+    "pos": [
+     55,
+     0,
+     0
+    ]
+   },
+   {
+    "url": "asm/pointe.stl",
+    "color": "#c0c0c8",
+    "pos": [
+     55,
+     0,
+     0
+    ],
+    "metal": 0.8
+   },
+   {
+    "url": "asm/tiges.stl",
+    "color": "#c0c0c8",
+    "metal": 0.7,
+    "rough": 0.3
+   }
+  ],
+  "dir": [
+   -0.7,
+   -1.4,
+   1.1
+  ]
+ },
+ "../sortie/lecteurs/platine_optique_tete.png": {
+  "items": [
+   {
+    "url": "sortie/demo/disque_optique_45t.stl",
+    "color": "#1d1d1f",
+    "pos": [
+     0,
+     0,
+     10
+    ],
+    "rough": 0.35
+   },
+   {
+    "url": "asm/barre_lumineuse.stl",
+    "color": "#fff3c4"
+   },
+   {
+    "url": "asm/chariot.stl",
+    "color": "#c8553d",
+    "pos": [
+     55,
+     0,
+     0
+    ]
+   },
+   {
+    "url": "asm/pointe.stl",
+    "color": "#c0c0c8",
+    "pos": [
+     55,
+     0,
+     0
+    ],
+    "metal": 0.8
+   },
+   {
+    "url": "asm/tiges.stl",
+    "color": "#c0c0c8",
+    "metal": 0.7
+   }
+  ],
+  "dir": [
+   0.2,
+   -1.0,
+   0.45
+  ],
+  "dist": 0.12,
+  "target": [
+   52,
+   0,
+   14
+  ]
+ },
+ "../sortie/lecteurs/socle_magnetique_assemblage.png": {
+  "items": [
+   {
+    "url": "asm/socle_magnetique.stl",
+    "color": "#d9d4c7"
+   },
+   {
+    "url": "asm/moyeu_magnetique.stl",
+    "color": "#8e8e93"
+   },
+   {
+    "url": "sortie/demo/disque_magnetique_boucle.stl",
+    "color": "#2c2c2e",
+    "pos": [
+     0,
+     0,
+     10
+    ],
+    "opacity": 1,
+    "rough": 0.4
+   }
+  ],
+  "dir": [
+   -0.7,
+   -1.4,
+   1.1
+  ]
+ },
+ "../sortie/lecteurs/socle_magnetique_capteurs.png": {
+  "items": [
+   {
+    "url": "asm/socle_magnetique.stl",
+    "color": "#d9d4c7"
+   },
+   {
+    "url": "asm/moyeu_magnetique.stl",
+    "color": "#8e8e93"
+   }
+  ],
+  "dir": [
+   0.3,
+   -1.0,
+   0.9
+  ],
+  "dist": 0.5,
+  "target": [
+   30,
+   0,
+   5
+  ]
+ },
+ "../sortie/demo/disque_optique_45t_3d.png": {
+  "items": [
+   {
+    "url": "sortie/demo/disque_optique_45t.stl",
+    "color": "#1d1d1f",
+    "rough": 0.35
+   }
+  ],
+  "dir": [
+   -0.4,
+   -1.0,
+   1.6
+  ],
+  "dist": 1.0
+ },
+ "../sortie/demo/disque_magnetique_boucle_3d.png": {
+  "items": [
+   {
+    "url": "sortie/demo/disque_magnetique_boucle.stl",
+    "color": "#2c2c2e",
+    "rough": 0.4
+   }
+  ],
+  "dir": [
+   -0.4,
+   -1.0,
+   1.6
+  ],
+  "dist": 1.0
+ }
+}

@@ -9,6 +9,7 @@ Spotify-to-Vinyl Smart Matcher : ta bibliothèque Spotify associée aux meilleur
 - `notebook.ipynb` : lance l'API dans Google Colab derrière un tunnel HTTPS (mode d'emploi dans le notebook)
 - `docs/ROADMAP.md` : feuille de route complète
 - `docs/REVENTE.md` : plan de l'onglet « Revente » (achat-revente de vinyles)
+- `impression3d/` : WaxCode, des disques imprimés en 3D qui portent leur mélodie (optique ou magnétique), leurs lecteurs et leur micrologiciel (voir `impression3d/README.md`)
 
 ## Endpoints disponibles
 
