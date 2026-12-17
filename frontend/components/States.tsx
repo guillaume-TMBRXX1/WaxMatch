@@ -1,4 +1,5 @@
 import type { ApiError } from "@/lib/api";
+import { LoginLink } from "./LoginLink";
 
 export function ConnectSpotify({ compact = false }: { compact?: boolean }) {
   return (
@@ -12,9 +13,7 @@ export function ConnectSpotify({ compact = false }: { compact?: boolean }) {
           </p>
         </>
       )}
-      <a className="btn" href="/api/auth/login">
-        Connecter Spotify
-      </a>
+      <LoginLink className="btn">Connecter Spotify</LoginLink>
     </div>
   );
 }
