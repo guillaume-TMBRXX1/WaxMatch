@@ -123,3 +123,29 @@ def test_artist_genres_disabled_by_default():
         albums = client.get("/library/albums").json()["albums"]
     assert len(albums) == 2 and all(a["genres"] == [] for a in albums)
     assert not any(p.startswith("/v1/artists") for p in calls)  # aucune requête artiste
+
+
+def test_home_screen_app_pairing():
+    """App installée sur iPhone : la fenêtre Spotify ne partage pas les cookies de l'app."""
+    app = create_app(SETTINGS, transport=httpx.MockTransport(fake_spotify))
+    pair = "p" * 40
+    with TestClient(app, base_url="https://testserver") as pwa, TestClient(app, base_url="https://testserver") as popup:
+        assert pwa.post("/auth/claim", json={"pair": "court"}).status_code == 422
+        r = pwa.get("/auth/login", params={"pair": pair}, follow_redirects=False)
+        state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+        assert pwa.post("/auth/claim", json={"pair": pair}).json() == {"connected": False}
+
+        # Retour de Spotify dans une autre fenêtre, sans le cookie posé par /auth/login.
+        r = popup.get("/auth/callback", params={"code": "c", "state": state}, follow_redirects=False)
+        assert r.status_code == 303
+        assert r.headers["location"] == "https://testserver/done/connexion"
+        assert popup.get("/auth/me").status_code == 200
+
+        assert pwa.get("/auth/me").status_code == 401
+        assert pwa.post("/auth/claim", json={"pair": pair}).json() == {"connected": True}
+        assert pwa.get("/auth/me").json()["spotify_user_id"] == "u1"
+
+        # Usage unique : ni l'appairage ni le state ne resservent.
+        assert popup.post("/auth/claim", json={"pair": pair}).json() == {"connected": False}
+        again = popup.get("/auth/callback", params={"code": "c", "state": state}, follow_redirects=False)
+        assert again.status_code == 400

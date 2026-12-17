@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { Bio, CultureLoading, Prose, RefLink, RefList, spotifySearch, WikiBlock, WorkList } from "@/components/Culture";
+import { LoginLink } from "@/components/LoginLink";
 import { ErrorState } from "@/components/States";
 import { api, ApiError, useApi } from "@/lib/api";
 import type { AlbumStory, CultureStatus, SpotifyCandidate, StoryText } from "@/lib/types";
@@ -112,9 +113,7 @@ function AddToLibrary({ story }: { story: AlbumStory }) {
         <p className="negative" role="alert" style={{ marginBottom: 0 }}>
           {error}{" "}
           {reconnect && (
-            <a className="ref-link" href="/api/auth/login">
-              Se reconnecter à Spotify
-            </a>
+            <LoginLink className="ref-link">Se reconnecter à Spotify</LoginLink>
           )}
         </p>
       )}

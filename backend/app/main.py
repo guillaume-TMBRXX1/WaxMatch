@@ -12,6 +12,7 @@ from app.db import create_pool
 from app.discogs.client import RateLimiter
 from app.discogs.service import DiscogsStore, EnrichJob
 from app.offers.service import OffersStore, ScanJob
+from app.pairing import PairingStore
 from app.culture.sources import CultureCache
 from app.culture.translate import Translator
 from app.geo import Geocoder
@@ -90,6 +91,7 @@ def create_app(
     app.state.settings = settings
     app.state.store = store or InMemoryTokenStore()
     app.state.library_cache = {}
+    app.state.pairings = PairingStore()
     app.state.library_repo = None
     app.state.db_pool = None
     app.state.discogs_limiter = RateLimiter(settings.discogs_min_interval)

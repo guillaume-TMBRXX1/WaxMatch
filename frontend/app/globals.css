@@ -52,11 +52,18 @@
   --disabled-bg: rgba(23, 24, 23, 0.07);
   --switch-off: rgba(23, 24, 23, 0.16);
   color-scheme: light;
+
+  /* App installée sur l'iPhone : encoche en haut, barre d'accueil en bas (0 ailleurs). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* Bande sous la barre d'état, dont le texte reste blanc (statusBarStyle black-translucent). */
+  --statusbar-bg: #17324d;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0b1017;
+    --statusbar-bg: #0b1017;
     --l1: #18202c;
     --l2: #141b25;
     --l3: #232d3b;
@@ -96,6 +103,7 @@
 
 :root[data-theme="dark"] {
   --bg: #0b1017;
+  --statusbar-bg: #0b1017;
   --l1: #18202c;
   --l2: #141b25;
   --l3: #232d3b;
@@ -142,6 +150,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -153,6 +162,17 @@ body {
   word-spacing: 0.04em;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  padding-top: var(--safe-top);
+}
+
+/* App installée sur l'iPhone : bande fixe sous l'heure et la batterie (hauteur nulle ailleurs). */
+.statusbar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--safe-top);
+  z-index: 50;
+  background: var(--statusbar-bg);
+  pointer-events: none;
 }
 
 /* Fond vivant : grands halos flous aux couleurs d'accent, dérive très lente. */
@@ -277,7 +297,7 @@ h2 {
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 16px 80px;
+  padding: 0 16px calc(80px + var(--safe-bottom));
 }
 
 @media (min-width: 768px) {
@@ -676,7 +696,7 @@ button.pill[aria-pressed="true"] {
 
 .ticker {
   position: sticky;
-  top: 0;
+  top: var(--safe-top);
   z-index: 30;
   height: 38px;
   display: flex;
@@ -807,7 +827,7 @@ button.pill[aria-pressed="true"] {
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: 16px;
+  bottom: max(16px, calc(var(--safe-bottom) + 4px));
   z-index: 40;
   display: flex;
   justify-content: space-around;
