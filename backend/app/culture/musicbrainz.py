@@ -26,7 +26,7 @@ log = logging.getLogger("waxmatch.culture")
 
 MB_SITE = "https://musicbrainz.org"
 SPOTIFY_ID = re.compile(r"^[A-Za-z0-9]{22}$")
-ALBUM_INC = "recordings+release-groups+artist-rels+place-rels+recording-rels+work-rels+recording-level-rels+work-level-rels"
+ALBUM_INC = "recordings+release-groups+artist-credits+artist-rels+place-rels+recording-rels+work-rels+recording-level-rels+work-level-rels"
 
 # --------------------------------------------------------------------------- vocabulaire
 
@@ -105,7 +105,7 @@ LABEL_TYPES = {"Original Production": "Maison de disques", "Bootleg Production":
                "Rights Society": "Société de gestion des droits", "Imprint": "Marque (imprint)",
                "Manufacturer": "Fabricant"}
 
-LINK_TYPES = {"official homepage": "Site officiel", "bandcamp": "Bandcamp", "soundcloud": "SoundCloud",
+LINK_TYPES = {"official homepage": "Site officiel", "official site": "Site officiel", "bandcamp": "Bandcamp", "soundcloud": "SoundCloud",
               "youtube": "YouTube", "allmusic": "AllMusic", "last.fm": "Last.fm", "lyrics": "Paroles",
               "secondhandsongs": "SecondHandSongs", "setlistfm": "Setlist.fm", "songkick": "Songkick",
               "IMDb": "IMDb", "wikipedia": "Wikipedia", "review": "Critique", "blog": "Blog",
@@ -118,6 +118,9 @@ HOSTS = {"youtube.com": "YouTube", "bandcamp.com": "Bandcamp", "soundcloud.com":
          "imdb.com": "IMDb", "pitchfork.com": "Pitchfork", "tiktok.com": "TikTok", "threads.net": "Threads",
          "bsky.app": "Bluesky", "vimeo.com": "Vimeo", "qobuz.com": "Qobuz"}
 SKIP_HOSTS = ("discogs.com", "musicbrainz.org", "wikidata.org")
+SKIP_LINK_TYPES = {"other databases", "purchase for download", "purchase for mail-order", "get the music",
+                   "download for free", "VIAF", "image", "IMDb samples", "crowdfunding", "patronage", "geonames",
+                   "vgmdb", "discography entry", "BBC Music page", "license", "crowdsourcing"}
 
 
 # --------------------------------------------------------------------------- dates et textes
@@ -178,17 +181,22 @@ def clean_annotation(text: str | None, limit: int = 3000) -> str:
     text = _BARE_LINK.sub(r"\1", text)
     text = re.sub(r"'{2,}", "", text)
     text = re.sub(r"^=+\s*(.*?)\s*=+\s*$", r"## \1", text, flags=re.MULTILINE)
-    text = re.sub(r"^\*\s*", "• ", text, flags=re.MULTILINE)
+    text = re.sub(r"^[ \t]*\*+\s*", "• ", text, flags=re.MULTILINE)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0] + "…"
     return text
 
 
+def mb_name(value: str | None) -> str:
+    """Nom MusicBrainz comparable à Discogs et Spotify (traits d'union typographiques remplacés)."""
+    return clean_name((value or "").replace("\u2010", "-").replace("\u2011", "-").replace("\u2019", "'"))
+
+
 def credit_name(credits: list[dict] | None) -> str:
     """ "Miles Davis", ou "Daft Punk feat. Romanthony" (crédit d'artiste MusicBrainz)."""
-    return "".join(f"{c.get('name') or (c.get('artist') or {}).get('name', '')}{c.get('joinphrase', '')}"
-                   for c in credits or []).strip()
+    return mb_name("".join(f"{c.get('name') or (c.get('artist') or {}).get('name', '')}{c.get('joinphrase', '')}"
+                           for c in credits or []).strip())
 
 
 def place_where(place: dict) -> str | None:
@@ -234,12 +242,17 @@ def links_from(relations: list[dict] | None) -> tuple[list[MbLink], list[str], s
         if any(host.endswith(h) for h in SKIP_HOSTS):
             continue
         kind = rel.get("type") or ""
-        label = LINK_TYPES.get(kind) or next((v for k, v in HOSTS.items() if host.endswith(k)), None) or host
-        if kind == "review" and label == "Critique":
-            label = f"Critique ({next((v for k, v in HOSTS.items() if host.endswith(k)), host)})"
-        if url in seen:
+        if kind in SKIP_LINK_TYPES:
             continue
-        seen.add(url)
+        service = next((v for k, v in HOSTS.items() if host == k or host.endswith("." + k)), None)
+        label = LINK_TYPES.get(kind) or service
+        if label is None:
+            continue  # site inconnu (agrégateurs, bases de données) : bruit plus qu'information
+        if kind == "review":
+            label = f"Critique ({service or host})"
+        if label in seen:
+            continue  # un lien par service (plusieurs pages Deezer ou sites de paroles : le premier suffit)
+        seen.add(label)
         links.append(MbLink(label=label, url=url))
     links.sort(key=lambda link: link.label != "Site officiel")
     return links[:10], wiki, qid
@@ -308,9 +321,9 @@ def _sessions(release: dict) -> tuple[list[MbSession], str | None]:
     dates: list[str] = []
 
     def take(rel: dict) -> None:
-        for d in (rel.get("begin"), rel.get("end")):
-            if d:
-                dates.append(d)
+        # Dates des studios et des musiciens seulement (pas celles des remixes ou DJ mixes qui citent l'album).
+        if rel.get("target-type") in ("place", "artist"):
+            dates.extend(d for d in (rel.get("begin"), rel.get("end")) if d)
         if rel.get("target-type") != "place" or not rel.get("place"):
             return
         step = STEPS.get(rel.get("type") or "", (rel.get("type") or "").capitalize())
@@ -331,7 +344,7 @@ def _sessions(release: dict) -> tuple[list[MbSession], str | None]:
     for entry in places.values():
         ranges = sorted(set(entry["ranges"]), key=lambda r: r[0] or r[1] or "")
         text = ", ".join(filter(None, (date_range(b, e) for b, e in ranges[:4])))
-        sessions.append(MbSession(step=entry["step"], place=clean_name(entry["place"].get("name")),
+        sessions.append(MbSession(step=entry["step"], place=mb_name(entry["place"].get("name")),
                                   area=place_where(entry["place"]), dates=text or None))
     sessions.sort(key=lambda s: STEP_ORDER.index(s.step) if s.step in STEP_ORDER else len(STEP_ORDER))
     dates.sort()
@@ -359,7 +372,7 @@ async def _players_and_tracks(src: Sources, index, release: dict) -> tuple[list[
         if kind not in PLAY_TYPES or not artist:
             return
         entry = players.setdefault(artist.get("id") or artist.get("name"),
-                                   {"name": clean_name(artist.get("name")), "terms": [], "tracks": set(), "all": False})
+                                   {"name": mb_name(artist.get("name")), "terms": [], "tracks": set(), "all": False})
         terms = [a for a in rel.get("attributes") or [] if a not in SKIP_ATTRIBUTES]
         for term in terms or [ROLE_WORDS[kind]]:
             if term not in entry["terms"]:
@@ -373,22 +386,28 @@ async def _players_and_tracks(src: Sources, index, release: dict) -> tuple[list[
         play(rel, None)
     for position, track in positions:
         recording = track.get("recording") or {}
-        writers, cover, samples = [], False, []
+        writers, cover, samples, sampled_by = [], False, [], []
         for rel in recording.get("relations") or []:
             play(rel, position)
             if rel.get("target-type") == "work" and rel.get("work"):
                 cover = cover or "cover" in (rel.get("attributes") or [])
                 for wrel in rel["work"].get("relations") or []:
                     if wrel.get("type") in WRITER_TYPES and wrel.get("artist"):
-                        writers.append(clean_name(wrel["artist"].get("name")))
-            if rel.get("type") == "samples material" and rel.get("direction") == "forward" and rel.get("recording"):
+                        writers.append(mb_name(wrel["artist"].get("name")))
+            if rel.get("type") == "samples material" and rel.get("recording"):
                 target = rel["recording"]
                 who = credit_name(target.get("artist-credit"))
-                samples.append(f"{who} — {target.get('title')}" if who else target.get("title") or "")
+                text = f"{who} — {target.get('title')}" if who else target.get("title") or ""
+                if rel.get("direction") == "forward":  # ce morceau échantillonne `target`
+                    samples.append(text)
+                elif who and any(index.artist_albums(mb_name(c.get("name"))) for c in target.get("artist-credit") or []):
+                    # Repris en sample par un artiste de ta bibliothèque (les autres sont surtout des mashups).
+                    sampled_by.append(text)
         tracks.append(MbTrack(position=position, title=track.get("title") or recording.get("title") or "",
                               length=length(track.get("length") or recording.get("length")),
                               writers=list(dict.fromkeys(writers)), cover=cover,
-                              samples=list(dict.fromkeys(s for s in samples if s))))
+                              samples=list(dict.fromkeys(s for s in samples if s)),
+                              sampled_by=list(dict.fromkeys(sampled_by))[:4]))
 
     terms = await translate_terms(src, sorted({t for p in players.values() for t in p["terms"]}))
     every = {p for p, _ in positions}
@@ -414,8 +433,8 @@ async def album(src: Sources, index, lib_album: LibraryAlbum, match: DiscogsMatc
             rg_id = rg_id or ((release or {}).get("release-group") or {}).get("id")
         if not rg_id:
             return None
-        rg = await src.mb_get(f"/release-group/{rg_id}",
-                              {"inc": "genres+ratings+url-rels+series-rels+annotation"}) or {}
+        rg = await src.mb_get(f"/release-group/{rg_id}", {"inc": "genres+ratings+url-rels+series-rels+annotation"})
+        rg = rg or ((release or {}).get("release-group")) or {}  # service surchargé : l'essentiel vient de l'édition
         if release is None:
             release_id = await _original_release(src, rg_id)
             release = await src.mb_get(f"/release/{release_id}", {"inc": ALBUM_INC}) if release_id else None
@@ -440,7 +459,7 @@ async def album(src: Sources, index, lib_album: LibraryAlbum, match: DiscogsMatc
             genres=[g["name"] for g in sorted(rg.get("genres") or [], key=lambda g: -int(g.get("count") or 0))][:6],
             rating=rating.get("value"), votes=int(rating.get("votes-count") or 0), lists=lists[:8],
             recorded=recorded, sessions=sessions, players=players,
-            tracks=tracks if any(t.writers or t.cover or t.samples for t in tracks) else [],
+            tracks=tracks if any(t.writers or t.cover or t.samples or t.sampled_by for t in tracks) else [],
             links=links, wiki=await wiki_from(src, wiki_links, qid),
             annotation=annotation, annotation_fr=await src.french(annotation),
         )
@@ -485,7 +504,7 @@ def _merge_members(rels: list[dict], terms: dict[str, str], known: dict[str, int
         target = rel.get("artist") or {}
         key = target.get("id") or target.get("name")
         attrs = rel.get("attributes") or []
-        name = clean_name(target.get("name"))
+        name = mb_name(target.get("name"))
         member = grouped.get(key)
         if member is None:
             member = grouped[key] = MbMember(name=name, mbid=target.get("id") or "", active=False,
@@ -504,11 +523,16 @@ def _merge_members(rels: list[dict], terms: dict[str, str], known: dict[str, int
 
 
 def _origin(data: dict) -> str | None:
-    country = COUNTRIES.get(data.get("country") or "")
-    area = (data.get("area") or {}).get("name")
-    if area and country and fold(area) != fold(country) and data.get("area", {}).get("type") != "Country":
-        return f"{area} ({country})"
-    return country or area
+    """ « France », ou « Alton (États-Unis) » quand MusicBrainz donne une ville."""
+    code = data.get("country") or ""
+    country = COUNTRIES.get(code)
+    area = data.get("area") or {}
+    is_country = bool(area.get("iso-3166-1-codes")) or area.get("type") == "Country"
+    if is_country:
+        return COUNTRIES.get((area.get("iso-3166-1-codes") or [code])[0]) or country or area.get("name")
+    if area.get("name") and country:
+        return f"{area['name']} ({country})"
+    return country or area.get("name")
 
 
 async def artist(src: Sources, index, discogs_id: int, name: str,
@@ -590,7 +614,7 @@ async def label(src: Sources, discogs_id: int, name: str) -> tuple[MbLabel | Non
         facts = [LABEL_TYPES[data["type"]]] if data.get("type") in LABEL_TYPES else []
         origin = _origin(data)
         if origin:
-            facts.append(f"Pays : {origin}")
+            facts.append(f"Origine : {origin}")
         if life.get("begin"):
             facts.append(f"Fondé {when(life['begin'])}")
         if life.get("end"):
@@ -600,10 +624,10 @@ async def label(src: Sources, discogs_id: int, name: str) -> tuple[MbLabel | Non
         founders, renamed = [], []
         for rel in data.get("relations") or []:
             if rel.get("type") == "label founder" and rel.get("artist"):
-                founders.append(clean_name(rel["artist"].get("name")))
+                founders.append(mb_name(rel["artist"].get("name")))
             if rel.get("type") == "label rename" and rel.get("label"):
                 prefix = "Renommé" if rel.get("direction") == "forward" else "Anciennement"
-                renamed.append(f"{prefix} {clean_name(rel['label'].get('name'))}")
+                renamed.append(f"{prefix} {mb_name(rel['label'].get('name'))}")
         links, wiki_links, qid = links_from(data.get("relations"))
         annotation = clean_annotation(data.get("annotation"))
         mb = MbLabel(

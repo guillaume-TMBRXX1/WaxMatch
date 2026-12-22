@@ -92,7 +92,7 @@ class Sources:
         cached = await self.cache.get(key, self.ttl)
         if cached is not _MISSING:
             return cached
-        for attempt in range(2):
+        for attempt in range(3):
             await self.mb_limiter.wait()  # 1 requête par seconde au plus (règle de MusicBrainz)
             self.requests += 1
             try:
@@ -101,8 +101,10 @@ class Sources:
             except httpx.HTTPError as exc:
                 log.info("MusicBrainz indisponible (%s)", exc)
                 return None
-            if resp.status_code in (429, 503) and attempt == 0:
-                self.mb_limiter.penalize(2)  # trop de requêtes : on ralentit puis on réessaie une fois
+            if resp.status_code in (429, 503) and attempt < 2:
+                # Service surchargé (fréquent depuis une adresse partagée) : on patiente puis on réessaie.
+                wait = resp.headers.get("Retry-After", "")
+                self.mb_limiter.penalize(min(float(wait), 10) if wait.isdigit() else 2 * (attempt + 1))
                 continue
             if resp.status_code == 404:
                 await self.cache.put(key, None)

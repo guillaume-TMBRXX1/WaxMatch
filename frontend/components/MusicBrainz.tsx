@@ -51,7 +51,7 @@ export function AlbumMusicBrainz({ mb }: { mb: MbAlbum | null }) {
     mb.rating != null && mb.votes > 0 && `Note : ${formatRating(mb.rating, mb.votes)}`,
     ...mb.genres,
   ].filter(Boolean) as string[];
-  const notable = mb.tracks.filter((t) => t.writers.length > 0 || t.cover || t.samples.length > 0);
+  const notable = mb.tracks.filter((t) => t.writers.length > 0 || t.cover || t.samples.length > 0 || t.sampled_by.length > 0);
 
   return (
     <section className="stack" aria-labelledby="mb-album">
@@ -126,6 +126,11 @@ export function AlbumMusicBrainz({ mb }: { mb: MbAlbum | null }) {
                     {t.samples.length > 0 && (
                       <span style={{ color: "var(--ink-2)", fontSize: 13, width: "100%", paddingLeft: 38 }}>
                         sample : {t.samples.join(" ; ")}
+                      </span>
+                    )}
+                    {t.sampled_by.length > 0 && (
+                      <span style={{ color: "var(--ink-2)", fontSize: 13, width: "100%", paddingLeft: 38 }}>
+                        samplé par {t.sampled_by.join(" ; ")} (dans ta bibliothèque)
                       </span>
                     )}
                   </li>

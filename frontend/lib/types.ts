@@ -367,6 +367,7 @@ export interface MbTrack {
   writers: string[];
   cover: boolean;
   samples: string[];
+  sampled_by: string[];
 }
 
 export interface MbAlbum {

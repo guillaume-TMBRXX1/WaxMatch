@@ -199,7 +199,7 @@ def fake_musicbrainz(request: httpx.Request) -> httpx.Response:
     assert "github.com/guillaume-TMBRXX1/WaxMatch" in request.headers["User-Agent"]
     assert params["fmt"] == "json"
     if any(path.startswith(p) for p in MB_DOWN):
-        return httpx.Response(503)
+        return httpx.Response(503, headers={"Retry-After": "0"})
     if path == "/ws/2/url":
         resource = params["resource"]
         if resource == "https://www.discogs.com/master/100":
@@ -248,6 +248,13 @@ def fake_musicbrainz(request: httpx.Request) -> httpx.Response:
                 recorded,
                 {"type": "samples material", "direction": "forward", "target-type": "recording",
                  "recording": {"title": "I Love You More", "artist-credit": [{"name": "George Duke"}]}},
+                # Samplé ensuite : par un artiste de ta bibliothèque (gardé), par un inconnu (écarté).
+                {"type": "samples material", "direction": "backward", "target-type": "recording",
+                 "recording": {"title": "So What (Remix)", "artist-credit": [{"name": "Miles Davis"}]}},
+                {"type": "samples material", "direction": "backward", "target-type": "recording",
+                 "recording": {"title": "Mashup", "artist-credit": [{"name": "Inconnu"}]}},
+                {"type": "DJ-mix", "target-type": "recording", "begin": "2007-06-14", "end": "2007-06-14",
+                 "recording": {"title": "Mix"}},
                 {"type": "instrument", "target-type": "artist", "artist": {"id": "a99", "name": "DJ Falcon"},
                  "attributes": ["talk box"]},
                 {"type": "performance", "target-type": "work", "attributes": ["cover"], "work": {"relations": []}},
@@ -493,8 +500,10 @@ def test_musicbrainz_enriches_album_artist_and_label():
             {"name": "DJ Falcon", "instruments": ["FR: talk box"], "tracks": ["2"], "in_library": 0},
         ]
         assert mb["tracks"][0] == {"position": "1", "title": "One More Time", "length": "5:20",
-                                   "writers": ["Romanthony", "Thomas Bangalter"], "cover": False, "samples": []}
+                                   "writers": ["Romanthony", "Thomas Bangalter"], "cover": False, "samples": [],
+                                   "sampled_by": []}
         assert mb["tracks"][1]["cover"] and mb["tracks"][1]["samples"] == ["George Duke — I Love You More"]
+        assert mb["tracks"][1]["sampled_by"] == ["Miles Davis — So What (Remix)"]
         assert mb["links"] == [{"label": "AllMusic", "url": "https://www.allmusic.com/album/x"}]  # Discogs déjà affiché
         assert mb["wiki"]["extract"] == "Deuxième album studio de Daft Punk." and mb["wiki"]["lang"] == "fr"
         assert mb["annotation"] == "Discovery is the second album. See the site."
@@ -520,7 +529,7 @@ def test_musicbrainz_enriches_album_artist_and_label():
         assert [link["label"] for link in amb["links"]] == ["Site officiel", "Instagram"]
 
         label = client.get("/culture/labels/5").json()["card"]["mb"]
-        assert label["facts"] == ["Maison de disques", "Pays : Royaume-Uni", "Fondé en 1972", "Code LC 03098"]
+        assert label["facts"] == ["Maison de disques", "Origine : Royaume-Uni", "Fondé en 1972", "Code LC 03098"]
         assert label["founders"] == ["Richard Branson"]
 
         # Introuvable, ou MusicBrainz surchargé : la fiche reste complète sans lui.
@@ -541,3 +550,26 @@ def test_musicbrainz_helpers():
     assert period("1965", "1970") == "1965 – 1970" and period("1991", None) == "depuis 1991"
     assert period("1991", None, ended=True) == "1991 – …" and period(None, "1970") == "jusqu'en 1970"
     assert clean_annotation("== Story ==\n* one\n[https://a.b]") == "## Story\n• one\nhttps://a.b"
+
+
+def test_musicbrainz_links_origin_and_names():
+    from app.culture.musicbrainz import _origin, links_from, mb_name
+
+    rels = [{"target-type": "url", "type": t, "url": {"resource": u}} for t, u in [
+        ("official site", "https://www.bluenote.com/"),
+        ("streaming", "https://music.yandex.com/artist/1"),  # « x.com » ne doit pas lui donner le nom de X
+        ("social network", "https://x.com/daftpunk"),
+        ("other databases", "https://rateyourmusic.com/artist/x"),
+        ("discography entry", "https://www.theaudiodb.com/a"),
+        ("wikidata", "https://www.wikidata.org/wiki/Q42"),
+        ("review", "https://pitchfork.com/reviews/x"),
+        ("streaming", "https://www.deezer.com/artist/1"),
+        ("streaming", "https://www.deezer.com/artist/2"),
+    ]]
+    links, wiki, qid = links_from(rels)
+    assert [link.label for link in links] == ["Site officiel", "X (Twitter)", "Critique (Pitchfork)", "Deezer"]
+    assert qid == "Q42" and wiki == []
+    assert _origin({"country": "US", "area": {"name": "United States", "iso-3166-1-codes": ["US"]}}) == "États-Unis"
+    assert _origin({"country": "US", "area": {"name": "Alton"}}) == "Alton (États-Unis)"
+    assert _origin({"area": {"name": "New York"}}) == "New York"
+    assert mb_name("Guy\u2010Manuel de Homem\u2010Christo") == "Guy-Manuel de Homem-Christo"

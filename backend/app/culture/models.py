@@ -176,6 +176,7 @@ class MbTrack(BaseModel):
     writers: list[str] = []  # compositeurs, paroliers
     cover: bool = False  # reprise d'un morceau existant
     samples: list[str] = []  # « Artiste — Titre » des morceaux échantillonnés
+    sampled_by: list[str] = []  # morceaux d'artistes de ta bibliothèque qui échantillonnent celui-ci
 
 
 class MbAlbum(BaseModel):
