@@ -170,7 +170,7 @@ export function CultureLoading({ what }: { what: string }) {
     <div className="state glass" aria-busy="true">
       <span className="label">Recherche en cours</span>
       <p style={{ margin: 0 }}>
-        {what} : Discogs et Wikipedia sont interrogés (une dizaine de secondes la première fois, instantané ensuite).
+        {what} : Discogs, MusicBrainz et Wikipedia sont interrogés (une dizaine de secondes la première fois, instantané ensuite).
       </p>
       <div className="meter" style={{ width: 220 }}>
         <span className="skeleton" style={{ width: "100%" }} />

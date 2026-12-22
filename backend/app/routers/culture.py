@@ -24,8 +24,11 @@ router = APIRouter(prefix="/culture", tags=["culture"])
 
 def _sources(request: Request, discogs: DiscogsClient) -> Sources:
     state = request.app.state
-    return Sources(discogs, state.http, state.culture_cache, state.settings.geocoder_user_agent,
-                   state.settings.culture_cache_days, state.translator)
+    settings = state.settings
+    return Sources(discogs, state.http, state.culture_cache, settings.geocoder_user_agent,
+                   settings.culture_cache_days, state.translator,
+                   mb_limiter=state.musicbrainz_limiter if settings.musicbrainz_enabled else None,
+                   mb_user_agent=settings.musicbrainz_user_agent)
 
 
 async def _album(request: Request, spotify: SpotifyClient, spotify_id: str, discogs: DiscogsClient):
@@ -56,7 +59,7 @@ async def culture_status(request: Request):
     settings = request.app.state.settings
     return {"writer": request.app.state.anthropic is not None, "model": settings.anthropic_model,
             "translator": request.app.state.translator.engine,
-            "discogs": bool(settings.discogs_token)}
+            "discogs": bool(settings.discogs_token), "musicbrainz": settings.musicbrainz_enabled}
 
 
 @router.get("/albums/{spotify_id}", response_model=AlbumStory)

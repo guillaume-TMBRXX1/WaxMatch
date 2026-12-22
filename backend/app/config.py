@@ -52,6 +52,10 @@ class Settings(BaseSettings):
 
     # Onglet Culture : réponses Discogs/Wikipedia gardées N jours ; chroniques rédigées par Claude (optionnel)
     culture_cache_days: float = 30
+    # MusicBrainz (gratuit, sans clé) : 1 requête par seconde au plus, avec un User-Agent qui identifie l'app.
+    musicbrainz_enabled: bool = True
+    musicbrainz_user_agent: str = "WaxMatch/0.1 ( https://github.com/guillaume-TMBRXX1/WaxMatch )"
+    musicbrainz_min_interval: float = 1.1
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-opus-5-5"
     # Traduction des biographies Discogs : DeepL (offre API Free) si une clé est donnée, sinon Claude.

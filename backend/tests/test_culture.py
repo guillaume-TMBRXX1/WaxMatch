@@ -126,6 +126,16 @@ def fake_culture(calls: list):
         if host == "en.wikipedia.org":
             assert request.headers["User-Agent"].startswith("WaxMatch")
             return httpx.Response(200, json={"query": {"pages": {"1": {"langlinks": [{"lang": "fr", "*": "Daft Punk"}]}}}})
+        if host == "musicbrainz.org":
+            return fake_musicbrainz(request)
+        if host == "www.wikidata.org":
+            assert params["ids"] == "Q1" and params["sitefilter"] == "frwiki|enwiki"
+            return httpx.Response(200, json={"entities": {"Q1": {"sitelinks": {
+                "frwiki": {"title": "Discovery (album)"}, "enwiki": {"title": "Discovery (Daft Punk album)"}}}}})
+        if host == "fr.wikipedia.org" and path.endswith("/Discovery_(album)"):
+            return httpx.Response(200, json={"type": "standard", "title": "Discovery (album)",
+                                             "extract": "Deuxième album studio de Daft Punk.",
+                                             "content_urls": {"desktop": {"page": "https://fr.wikipedia.org/wiki/Discovery_(album)"}}})
         if host == "fr.wikipedia.org":
             assert path == "/api/rest_v1/page/summary/Daft_Punk"
             return httpx.Response(200, json={"type": "standard", "title": "Daft Punk", "extract": "Duo de musique électronique.",
@@ -181,7 +191,110 @@ def fake_claude(calls: list):
     return httpx2.MockTransport(handler)
 
 
+MB_DOWN: list = []  # chemins MusicBrainz qui répondent 503 (service surchargé)
+
+
+def fake_musicbrainz(request: httpx.Request) -> httpx.Response:
+    path, params = request.url.path, request.url.params
+    assert "github.com/guillaume-TMBRXX1/WaxMatch" in request.headers["User-Agent"]
+    assert params["fmt"] == "json"
+    if any(path.startswith(p) for p in MB_DOWN):
+        return httpx.Response(503, headers={"Retry-After": "0"})
+    if path == "/ws/2/url":
+        resource = params["resource"]
+        if resource == "https://www.discogs.com/master/100":
+            assert params["inc"] == "release-group-rels"
+            return httpx.Response(200, json={"relations": [
+                {"type": "discogs", "target-type": "release_group", "release_group": {"id": "rg1", "title": "Discovery"}}]})
+        if resource == "https://www.discogs.com/artist/1":
+            return httpx.Response(200, json={"relations": [
+                {"type": "discogs", "target-type": "artist", "artist": {"id": "mb-dp", "name": "Daft Punk"}}]})
+        return httpx.Response(404, json={"error": "Not Found"})
+    if path == "/ws/2/release-group/rg1":
+        return httpx.Response(200, json={
+            "id": "rg1", "title": "Discovery", "first-release-date": "2001-03-12", "primary-type": "Album",
+            "secondary-types": [], "rating": {"value": 4.3, "votes-count": 12},
+            "genres": [{"name": "disco", "count": 2}, {"name": "french house", "count": 5}],
+            "annotation": "'''Discovery''' is the second album. See [https://example.org|the site].",
+            "relations": [
+                {"type": "part of", "target-type": "series", "attribute-values": {"number": "912"},
+                 "series": {"name": "1001 Albums You Must Hear Before You Die"}},
+                {"type": "wikidata", "target-type": "url", "url": {"resource": "https://www.wikidata.org/wiki/Q1"}},
+                {"type": "allmusic", "target-type": "url", "url": {"resource": "https://www.allmusic.com/album/x"}},
+                {"type": "discogs", "target-type": "url", "url": {"resource": "https://www.discogs.com/master/100"}},
+            ]})
+    if path == "/ws/2/release":
+        assert params["release-group"] == "rg1" and params["status"] == "official"
+        return httpx.Response(200, json={"releases": [{"id": "r2", "date": "2001-03-26"}, {"id": "r1", "date": "2001-03-12"},
+                                                      {"id": "r3"}]})
+    if path == "/ws/2/release/r1":
+        assert "recording-level-rels" in params["inc"] and "work-level-rels" in params["inc"]
+        recorded = {"type": "recorded at", "target-type": "place", "begin": "1997-09", "end": "2000-07",
+                    "place": {"id": "p1", "name": "Daft House", "area": {"name": "Paris"}}}
+        return httpx.Response(200, json={"id": "r1", "release-group": {"id": "rg1"}, "relations": [
+            {"type": "mastered at", "target-type": "place", "place": {"id": "p2", "name": "Translab", "area": {"name": "Paris"}}},
+            {"type": "instrument", "target-type": "artist", "artist": {"id": "a8", "name": "Thomas Bangalter"},
+             "attributes": ["synthesizer", "keyboard"]},
+        ], "media": [{"position": 1, "tracks": [
+            {"number": "1", "title": "One More Time", "length": 320357, "recording": {"id": "rec1", "relations": [
+                recorded,
+                {"type": "vocal", "target-type": "artist", "artist": {"id": "a30", "name": "Romanthony"},
+                 "attributes": ["lead vocals"]},
+                {"type": "performance", "target-type": "work", "attributes": [], "work": {"id": "w1", "relations": [
+                    {"type": "composer", "target-type": "artist", "artist": {"name": "Romanthony"}},
+                    {"type": "writer", "target-type": "artist", "artist": {"name": "Thomas Bangalter"}}]}},
+            ]}},
+            {"number": "2", "title": "Digital Love", "length": 301000, "recording": {"id": "rec2", "relations": [
+                recorded,
+                {"type": "samples material", "direction": "forward", "target-type": "recording",
+                 "recording": {"title": "I Love You More", "artist-credit": [{"name": "George Duke"}]}},
+                # Samplé ensuite : par un artiste de ta bibliothèque (gardé), par un inconnu (écarté).
+                {"type": "samples material", "direction": "backward", "target-type": "recording",
+                 "recording": {"title": "So What (Remix)", "artist-credit": [{"name": "Miles Davis"}]}},
+                {"type": "samples material", "direction": "backward", "target-type": "recording",
+                 "recording": {"title": "Mashup", "artist-credit": [{"name": "Inconnu"}]}},
+                {"type": "DJ-mix", "target-type": "recording", "begin": "2007-06-14", "end": "2007-06-14",
+                 "recording": {"title": "Mix"}},
+                {"type": "instrument", "target-type": "artist", "artist": {"id": "a99", "name": "DJ Falcon"},
+                 "attributes": ["talk box"]},
+                {"type": "performance", "target-type": "work", "attributes": ["cover"], "work": {"relations": []}},
+            ]}},
+        ]}]})
+    if path == "/ws/2/release-group":  # recherche titre + artiste
+        assert params["query"] == 'releasegroup:"Kind of Blue" AND artist:"Miles Davis"'
+        return httpx.Response(200, json={"release-groups": []})
+    if path == "/ws/2/artist/mb-dp":
+        return httpx.Response(200, json={
+            "id": "mb-dp", "name": "Daft Punk", "type": "Group", "country": "FR",
+            "area": {"name": "France", "type": "Country"}, "begin-area": {"name": "Paris"},
+            "life-span": {"begin": "1993", "end": "2021-02-22", "ended": True},
+            "disambiguation": "French electronic duo", "genres": [{"name": "french house", "count": 9}],
+            "relations": [
+                {"type": "member of band", "direction": "backward", "target-type": "artist", "begin": "1993",
+                 "end": "2021-02-22", "ended": True, "attributes": ["original", "synthesizer"],
+                 "artist": {"id": "mb-tb", "name": "Thomas Bangalter"}},
+                {"type": "member of band", "direction": "backward", "target-type": "artist", "begin": "1993",
+                 "end": "2021", "ended": True, "attributes": ["original"],
+                 "artist": {"id": "mb-gm", "name": "Guy-Manuel de Homem-Christo"}},
+                {"type": "official homepage", "target-type": "url", "url": {"resource": "https://www.daftpunk.com"}},
+                {"type": "social network", "target-type": "url", "url": {"resource": "https://www.instagram.com/daftpunk"}},
+            ]})
+    if path == "/ws/2/label":  # recherche par nom (lien Discogs absent)
+        assert params["query"] == 'label:"Virgin"'
+        return httpx.Response(200, json={"labels": [{"id": "mb-v", "name": "Virgin", "score": 100},
+                                                    {"id": "mb-va", "name": "Virgin Records America", "score": 80}]})
+    if path == "/ws/2/label/mb-v":
+        return httpx.Response(200, json={
+            "id": "mb-v", "name": "Virgin", "type": "Original Production", "country": "GB",
+            "area": {"name": "United Kingdom", "type": "Country"}, "life-span": {"begin": "1972"},
+            "label-code": 3098, "relations": [
+                {"type": "label founder", "direction": "backward", "target-type": "artist",
+                 "artist": {"name": "Richard Branson"}}]})
+    return httpx.Response(404, json={"error": "Not Found"})
+
+
 def _culture_app(calls, **extra):
+    extra = {"musicbrainz_enabled": False, "musicbrainz_min_interval": 0} | extra
     settings = Settings(
         spotify_client_id="cid", spotify_client_secret="secret",
         spotify_redirect_uri="https://testserver/auth/callback", frontend_url="https://testserver/done",
@@ -357,3 +470,106 @@ def test_add_album_to_spotify_library_from_culture():
         # L'album fait désormais partie de la bibliothèque : sa fiche Discogs renvoie vers lui.
         assert client.get("/culture/albums/m200").json()["in_library"] is True
     SAVED.clear()
+
+
+def test_musicbrainz_enriches_album_artist_and_label():
+    calls: list = []
+    MB_DOWN.clear()
+    with TestClient(_culture_app(calls, musicbrainz_enabled=True, deepl_api_key="DK:fx"),
+                    base_url="https://testserver") as client:
+        _login(client, namur=False)
+        client.app.state.discogs_store.put("daft punk|discovery", DiscogsMatch(
+            found=True, kind="master", id=100, url="https://www.discogs.com/master/100"))
+        assert client.get("/culture/status").json()["musicbrainz"] is True
+
+        story = client.get("/culture/albums/al1").json()
+        mb = story["mb"]
+        assert mb["mbid"] == "rg1" and mb["url"] == "https://musicbrainz.org/release-group/rg1"
+        assert mb["first_release"] == "12 mars 2001" and mb["kind"] == "Album"
+        assert mb["genres"] == ["french house", "disco"] and mb["rating"] == 4.3 and mb["votes"] == 12
+        assert mb["lists"] == ["1001 Albums You Must Hear Before You Die (n° 912)"]
+        assert mb["recorded"] == "septembre 1997 – juillet 2000"
+        assert mb["sessions"] == [
+            {"step": "Enregistrement", "place": "Daft House", "area": "Paris", "dates": "septembre 1997 – juillet 2000"},
+            {"step": "Mastering", "place": "Translab", "area": "Paris", "dates": None},
+        ]
+        # Instruments traduits : dictionnaire, puis DeepL pour le reste (un seul envoi).
+        assert mb["players"] == [
+            {"name": "Thomas Bangalter", "instruments": ["synthétiseur", "claviers"], "tracks": [], "in_library": 0},
+            {"name": "Romanthony", "instruments": ["chant principal"], "tracks": ["1"], "in_library": 0},
+            {"name": "DJ Falcon", "instruments": ["FR: talk box"], "tracks": ["2"], "in_library": 0},
+        ]
+        assert mb["tracks"][0] == {"position": "1", "title": "One More Time", "length": "5:20",
+                                   "writers": ["Romanthony", "Thomas Bangalter"], "cover": False, "samples": [],
+                                   "sampled_by": []}
+        assert mb["tracks"][1]["cover"] and mb["tracks"][1]["samples"] == ["George Duke — I Love You More"]
+        assert mb["tracks"][1]["sampled_by"] == ["Miles Davis — So What (Remix)"]
+        assert mb["links"] == [{"label": "AllMusic", "url": "https://www.allmusic.com/album/x"}]  # Discogs déjà affiché
+        assert mb["wiki"]["extract"] == "Deuxième album studio de Daft Punk." and mb["wiki"]["lang"] == "fr"
+        assert mb["annotation"] == "Discovery is the second album. See the site."
+        assert mb["annotation_fr"] == "FR: Discovery is the second album. See the site."
+        # Le fil « Le studio » profite des dates des sessions.
+        studio = next(c for c in story["connections"] if c["kind"] == "studio")
+        assert studio["sentence"] == ("Enregistré à Daft House (Paris), septembre 1997 – juillet 2000. "
+                                      "Masterisé à Translab (Paris).")
+
+        # Rouverte : rien ne repart (cache).
+        before = len(calls)
+        client.get("/culture/albums/al1")
+        assert len(calls) == before
+
+        artist = client.get("/culture/artists/1").json()["card"]
+        amb = artist["mb"]
+        assert amb["kind"] == "Groupe" and amb["disambiguation_fr"] == "FR: French electronic duo"
+        assert amb["facts"] == ["Origine : France", "Formé en 1993 à Paris", "Séparé le 22 février 2021"]
+        assert [(m["name"], m["period"], m["instruments"], m["original"], m["discogs_id"]) for m in amb["members"]] == [
+            ("Guy-Manuel de Homem-Christo", "1993 – 2021", [], True, 9),
+            ("Thomas Bangalter", "1993 – 2021", ["synthétiseur"], True, 8),
+        ]
+        assert [link["label"] for link in amb["links"]] == ["Site officiel", "Instagram"]
+
+        label = client.get("/culture/labels/5").json()["card"]["mb"]
+        assert label["facts"] == ["Maison de disques", "Origine : Royaume-Uni", "Fondé en 1972", "Code LC 03098"]
+        assert label["founders"] == ["Richard Branson"]
+
+        # Introuvable, ou MusicBrainz surchargé : la fiche reste complète sans lui.
+        client.app.state.discogs_store.put("miles davis|kind of blue", DiscogsMatch(found=False))
+        assert client.get("/culture/albums/al2").json()["mb"] is None
+        MB_DOWN.append("/ws/2/release-group")
+        client.app.state.culture_cache.memory.clear()
+        down = client.get("/culture/albums/al2")
+        assert down.status_code == 200 and down.json()["mb"] is None
+    MB_DOWN.clear()
+
+
+def test_musicbrainz_helpers():
+    from app.culture.musicbrainz import clean_annotation, fr_date, period, when
+
+    assert fr_date("1959-03-01") == "1er mars 1959" and fr_date("1959-08") == "août 1959" and fr_date("1959") == "1959"
+    assert when("1959-03-02") == "le 2 mars 1959" and when("1959") == "en 1959"
+    assert period("1965", "1970") == "1965 – 1970" and period("1991", None) == "depuis 1991"
+    assert period("1991", None, ended=True) == "1991 – …" and period(None, "1970") == "jusqu'en 1970"
+    assert clean_annotation("== Story ==\n* one\n[https://a.b]") == "## Story\n• one\nhttps://a.b"
+
+
+def test_musicbrainz_links_origin_and_names():
+    from app.culture.musicbrainz import _origin, links_from, mb_name
+
+    rels = [{"target-type": "url", "type": t, "url": {"resource": u}} for t, u in [
+        ("official site", "https://www.bluenote.com/"),
+        ("streaming", "https://music.yandex.com/artist/1"),  # « x.com » ne doit pas lui donner le nom de X
+        ("social network", "https://x.com/daftpunk"),
+        ("other databases", "https://rateyourmusic.com/artist/x"),
+        ("discography entry", "https://www.theaudiodb.com/a"),
+        ("wikidata", "https://www.wikidata.org/wiki/Q42"),
+        ("review", "https://pitchfork.com/reviews/x"),
+        ("streaming", "https://www.deezer.com/artist/1"),
+        ("streaming", "https://www.deezer.com/artist/2"),
+    ]]
+    links, wiki, qid = links_from(rels)
+    assert [link.label for link in links] == ["Site officiel", "X (Twitter)", "Critique (Pitchfork)", "Deezer"]
+    assert qid == "Q42" and wiki == []
+    assert _origin({"country": "US", "area": {"name": "United States", "iso-3166-1-codes": ["US"]}}) == "États-Unis"
+    assert _origin({"country": "US", "area": {"name": "Alton"}}) == "Alton (États-Unis)"
+    assert _origin({"area": {"name": "New York"}}) == "New York"
+    assert mb_name("Guy\u2010Manuel de Homem\u2010Christo") == "Guy-Manuel de Homem-Christo"

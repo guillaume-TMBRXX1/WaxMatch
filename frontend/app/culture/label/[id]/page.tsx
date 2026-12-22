@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use } from "react";
 import { Bio, CultureLoading, RefLink, RefList, spotifySearch, WikiBlock, WorkList } from "@/components/Culture";
+import { LabelMusicBrainz } from "@/components/MusicBrainz";
 import { ErrorState } from "@/components/States";
 import { useApi } from "@/lib/api";
 import type { LabelStory } from "@/lib/types";
@@ -48,6 +49,7 @@ export default function LabelCulturePage({ params }: { params: Promise<{ id: str
         <div className="stack">
           <WikiBlock wiki={card.wiki} />
           <Bio text={card.profile} translated={card.profile_fr} title="Histoire du label (Discogs)" />
+          <LabelMusicBrainz mb={card.mb} />
           {card.sublabels.length > 0 && (
             <div>
               <span className="label">Sous-labels</span>

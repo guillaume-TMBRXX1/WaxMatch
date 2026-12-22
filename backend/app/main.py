@@ -95,6 +95,7 @@ def create_app(
     app.state.library_repo = None
     app.state.db_pool = None
     app.state.discogs_limiter = RateLimiter(settings.discogs_min_interval)
+    app.state.musicbrainz_limiter = RateLimiter(settings.musicbrainz_min_interval)
     app.state.discogs_job = EnrichJob()
     app.state.discogs_task = None
     app.state.offers_job = ScanJob()

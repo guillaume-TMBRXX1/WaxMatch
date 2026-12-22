@@ -35,6 +35,50 @@ class Wiki(BaseModel):
     lang: str
 
 
+class MbLink(BaseModel):
+    label: str  # « Site officiel », « Bandcamp »…
+    url: str
+
+
+class MbMember(BaseModel):
+    """Membre d'un groupe (ou groupe d'un musicien) selon MusicBrainz, avec sa période et ses instruments."""
+
+    name: str
+    mbid: str
+    period: str | None = None  # « 1965 – 1970 », « depuis 1991 »
+    instruments: list[str] = []
+    active: bool = True
+    original: bool = False  # membre fondateur
+    discogs_id: int | None = None  # pour ouvrir sa fiche Culture
+    in_library: int = 0
+
+
+class MbArtist(BaseModel):
+    mbid: str
+    url: str
+    kind: str | None = None  # Personne, Groupe, Orchestre…
+    disambiguation: str | None = None
+    disambiguation_fr: str | None = None
+    facts: list[str] = []  # « Né le 26 mai 1926 à Alton (États-Unis) », « Groupe britannique »…
+    genres: list[str] = []
+    members: list[MbMember] = []
+    member_of: list[MbMember] = []
+    links: list[MbLink] = []
+    annotation: str = ""
+    annotation_fr: str | None = None
+
+
+class MbLabel(BaseModel):
+    mbid: str
+    url: str
+    facts: list[str] = []  # « Fondé en 1939 », « Code LC 00383 »…
+    founders: list[str] = []
+    genres: list[str] = []
+    links: list[MbLink] = []
+    annotation: str = ""
+    annotation_fr: str | None = None
+
+
 class ArtistCard(BaseModel):
     id: int
     name: str
@@ -48,6 +92,7 @@ class ArtistCard(BaseModel):
     links: list[str] = []
     discogs_url: str | None = None
     image_url: str | None = None
+    mb: MbArtist | None = None  # MusicBrainz (fiche artiste seulement)
 
 
 class LabelArtist(BaseModel):
@@ -70,6 +115,7 @@ class LabelCard(BaseModel):
     links: list[str] = []
     discogs_url: str | None = None
     image_url: str | None = None
+    mb: MbLabel | None = None  # MusicBrainz (fiche label seulement)
 
 
 class Person(BaseModel):
@@ -103,6 +149,53 @@ class Connection(BaseModel):
     sentence: str
     ref: Ref | None = None  # fiche à ouvrir pour aller plus loin
     works: list[Work] = []
+
+
+class MbSession(BaseModel):
+    """Lieu où l'album a été enregistré, mixé ou masterisé, avec les dates."""
+
+    step: str  # Enregistrement, Mixage, Mastering…
+    place: str
+    area: str | None = None
+    dates: str | None = None
+
+
+class MbPlayer(BaseModel):
+    """Musicien et ce qu'il joue (instruments traduits), sur tout l'album ou certaines pistes."""
+
+    name: str
+    instruments: list[str] = []
+    tracks: list[str] = []  # positions ; vide = tout l'album
+    in_library: int = 0
+
+
+class MbTrack(BaseModel):
+    position: str
+    title: str
+    length: str = ""
+    writers: list[str] = []  # compositeurs, paroliers
+    cover: bool = False  # reprise d'un morceau existant
+    samples: list[str] = []  # « Artiste — Titre » des morceaux échantillonnés
+    sampled_by: list[str] = []  # morceaux d'artistes de ta bibliothèque qui échantillonnent celui-ci
+
+
+class MbAlbum(BaseModel):
+    mbid: str
+    url: str
+    first_release: str | None = None  # « 17 août 1959 »
+    kind: str | None = None  # Album, Album live, Bande originale…
+    genres: list[str] = []
+    rating: float | None = None  # sur 5
+    votes: int = 0
+    lists: list[str] = []  # séries : « 1001 Albums You Must Hear Before You Die (n° 28) »
+    recorded: str | None = None  # période d'enregistrement, toutes sessions confondues
+    sessions: list[MbSession] = []
+    players: list[MbPlayer] = []
+    tracks: list[MbTrack] = []
+    links: list[MbLink] = []
+    wiki: Wiki | None = None  # article Wikipedia de l'album (via Wikidata)
+    annotation: str = ""
+    annotation_fr: str | None = None
 
 
 class StoryText(BaseModel):
@@ -148,6 +241,7 @@ class AlbumStory(BaseModel):
     tracks: list[Track] = []
     connections: list[Connection] = []
     discoveries: list[Work] = []
+    mb: MbAlbum | None = None  # MusicBrainz
     text: StoryText | None = None
     built_at: float = Field(default_factory=time.time)
 

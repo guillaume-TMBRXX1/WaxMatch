@@ -4,6 +4,7 @@ import asyncio
 import re
 from collections import defaultdict
 
+from app.culture import musicbrainz
 from app.culture.markup import clean_name, clean_profile, join_fr
 from app.culture.models import (
     AlbumStory,
@@ -114,12 +115,14 @@ def _discogs_url(kind: str, id_: int | None) -> str | None:
 # --------------------------------------------------------------------------- fiches artiste et label
 
 
-async def artist_card(src: Sources, index: LibraryIndex, artist_id: int, with_wiki: bool = True) -> ArtistCard | None:
+async def artist_card(src: Sources, index: LibraryIndex, artist_id: int, with_wiki: bool = True,
+                      with_mb: bool = False) -> ArtistCard | None:
+    """Fiche Discogs d'un artiste ; `with_mb` y ajoute MusicBrainz (fiche artiste seulement : 2 à 3 requêtes)."""
     data = await src.discogs_get(f"/artists/{artist_id}")
     if not data:
         return None
     links = [u for u in data.get("urls") or [] if isinstance(u, str)]
-    return ArtistCard(
+    card = ArtistCard(
         id=artist_id,
         name=clean_name(data.get("name")),
         real_name=data.get("realname") or None,
@@ -133,6 +136,10 @@ async def artist_card(src: Sources, index: LibraryIndex, artist_id: int, with_wi
         discogs_url=data.get("uri") or _discogs_url("artist", artist_id),
         image_url=next((i.get("uri") for i in data.get("images") or [] if i.get("uri")), None),
     )
+    if with_mb:
+        card.mb, wiki = await musicbrainz.artist(src, index, artist_id, card.name, card.members, card.groups)
+        card.wiki = card.wiki or wiki
+    return card
 
 
 async def label_artists(src: Sources, index: LibraryIndex, label_name: str, exclude: str = "") -> list[LabelArtist]:
@@ -162,14 +169,14 @@ async def label_artists(src: Sources, index: LibraryIndex, label_name: str, excl
 
 
 async def label_card(src: Sources, index: LibraryIndex, label_id: int, exclude_artist: str = "",
-                     with_wiki: bool = True) -> LabelCard | None:
+                     with_wiki: bool = True, with_mb: bool = False) -> LabelCard | None:
     data = await src.discogs_get(f"/labels/{label_id}")
     if not data:
         return None
     name = clean_name(data.get("name"))
     links = [u for u in data.get("urls") or [] if isinstance(u, str)]
     parent = data.get("parent_label")
-    return LabelCard(
+    card = LabelCard(
         id=label_id,
         name=name,
         profile=(profile := clean_profile(data.get("profile"), 3000)),
@@ -183,6 +190,10 @@ async def label_card(src: Sources, index: LibraryIndex, label_id: int, exclude_a
         discogs_url=data.get("uri") or _discogs_url("label", label_id),
         image_url=next((i.get("uri") for i in data.get("images") or [] if i.get("uri")), None),
     )
+    if with_mb:
+        card.mb, wiki = await musicbrainz.label(src, label_id, name)
+        card.wiki = card.wiki or wiki
+    return card
 
 
 async def person_works(src: Sources, index: LibraryIndex, person_id: int, exclude_artist: str,
@@ -271,6 +282,35 @@ def _library_echo(index: LibraryIndex, album: LibraryAlbum) -> list[Work]:
 
 async def build_album_story(src: Sources, index: LibraryIndex, album: LibraryAlbum,
                             match: DiscogsMatch | None) -> AlbumStory:
+    # MusicBrainz en parallèle de Discogs (deux services, deux limites de débit distinctes).
+    mb_task = asyncio.create_task(musicbrainz.album(src, index, album, match))
+    try:
+        story = await _discogs_story(src, index, album, match)
+        story.mb = await mb_task
+    finally:
+        mb_task.cancel()  # sans effet s'il est fini ; arrête la recherche si Discogs a échoué
+    _add_sessions(story)
+    return story
+
+
+def _add_sessions(story: AlbumStory) -> None:
+    """Studios et dates des sessions selon MusicBrainz, dans les repères et le fil « Le studio »."""
+    if not story.mb or not story.mb.sessions:
+        return
+    if not story.studios:
+        story.studios = [s.place for s in story.mb.sessions if s.step == "Enregistrement"][:4]
+    sentence = musicbrainz.sessions_sentence(story.mb.sessions)
+    if not sentence:
+        return
+    studio = next((c for c in story.connections if c.kind == "studio"), None)
+    if studio:
+        studio.sentence = sentence
+    else:
+        story.connections.append(Connection(kind="studio", title="Le studio", sentence=sentence))
+
+
+async def _discogs_story(src: Sources, index: LibraryIndex, album: LibraryAlbum,
+                         match: DiscogsMatch | None) -> AlbumStory:
     story = AlbumStory(
         spotify_id=album.spotify_id, title=album.title_clean, artist=album.primary_artist,
         cover_url=album.cover_url, spotify_url=album.spotify_url, year=album.release_year,
@@ -412,7 +452,7 @@ async def build_album_story(src: Sources, index: LibraryIndex, album: LibraryAlb
 
 
 async def build_artist_story(src: Sources, index: LibraryIndex, artist_id: int) -> ArtistStory | None:
-    card = await artist_card(src, index, artist_id)
+    card = await artist_card(src, index, artist_id, with_mb=True)
     if card is None:
         return None
     data = await src.discogs_get(f"/artists/{artist_id}/releases", {"sort": "year", "per_page": 100})
@@ -437,7 +477,7 @@ async def build_artist_story(src: Sources, index: LibraryIndex, artist_id: int) 
 
 
 async def build_label_story(src: Sources, index: LibraryIndex, label_id: int) -> LabelStory | None:
-    card = await label_card(src, index, label_id)
+    card = await label_card(src, index, label_id, with_mb=True)
     if card is None:
         return None
     library = []
