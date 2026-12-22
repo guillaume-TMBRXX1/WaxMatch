@@ -1,4 +1,5 @@
-"""Sources de l'onglet Culture : Discogs (fiches, crédits) et Wikipedia (résumés), mises en cache.
+"""Sources de l'onglet Culture : Discogs (fiches, crédits), MusicBrainz (sessions, instruments, repères)
+et Wikipedia (résumés), mises en cache.
 
 Tout est gratuit. Les réponses sont gardées 30 jours (mémoire + base) : une fiche déjà ouverte
 se recharge instantanément, et les artistes ou labels partagés entre albums ne sont demandés qu'une fois.
@@ -18,6 +19,7 @@ from app.discogs.client import DiscogsClient
 log = logging.getLogger("waxmatch.culture")
 DAY = 86400
 _MISSING = object()
+MB_BASE = "https://musicbrainz.org/ws/2"
 
 
 class CultureCache:
@@ -56,8 +58,10 @@ class CultureCache:
 
 class Sources:
     def __init__(self, discogs: DiscogsClient, http: httpx.AsyncClient, cache: CultureCache, user_agent: str,
-                 ttl_days: float = 30, translator=None):
+                 ttl_days: float = 30, translator=None, mb_limiter=None, mb_user_agent: str | None = None):
         self.translator = translator  # app.culture.translate.Translator, facultatif
+        self.mb_limiter = mb_limiter  # RateLimiter partagé ; None = MusicBrainz désactivé
+        self.mb_user_agent = mb_user_agent or user_agent
         self.discogs = discogs
         self.http = http
         self.cache = cache
@@ -74,6 +78,59 @@ class Sources:
         data = await self.discogs.get(path, params=params)  # None si 404 (gardé aussi, pour ne pas redemander)
         await self.cache.put(key, data)
         return data
+
+    @property
+    def musicbrainz(self) -> bool:
+        return self.mb_limiter is not None
+
+    async def mb_get(self, path: str, params: dict | None = None) -> Any:
+        """Réponse JSON de l'API MusicBrainz (None si absente ou injoignable ; les 404 sont gardés en cache)."""
+        if self.mb_limiter is None:
+            return None
+        params = {**(params or {}), "fmt": "json"}
+        key = "mb:" + path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+        cached = await self.cache.get(key, self.ttl)
+        if cached is not _MISSING:
+            return cached
+        for attempt in range(2):
+            await self.mb_limiter.wait()  # 1 requête par seconde au plus (règle de MusicBrainz)
+            self.requests += 1
+            try:
+                resp = await self.http.get(MB_BASE + path, params=params,
+                                           headers={"User-Agent": self.mb_user_agent, "Accept": "application/json"})
+            except httpx.HTTPError as exc:
+                log.info("MusicBrainz indisponible (%s)", exc)
+                return None
+            if resp.status_code in (429, 503) and attempt == 0:
+                self.mb_limiter.penalize(2)  # trop de requêtes : on ralentit puis on réessaie une fois
+                continue
+            if resp.status_code == 404:
+                await self.cache.put(key, None)
+                return None
+            if resp.status_code != 200:
+                log.info("MusicBrainz %s sur %s", resp.status_code, path)
+                return None
+            try:
+                data = resp.json()
+            except ValueError:
+                return None
+            await self.cache.put(key, data)
+            return data
+        return None
+
+    async def wikidata_links(self, qid: str) -> list[str]:
+        """Liens Wikipedia (français puis anglais) d'une entité Wikidata."""
+        data = await self._wiki_json("https://www.wikidata.org/w/api.php", {
+            "action": "wbgetentities", "ids": qid, "props": "sitelinks", "sitefilter": "frwiki|enwiki",
+            "format": "json",
+        })
+        sitelinks = (((data or {}).get("entities") or {}).get(qid) or {}).get("sitelinks") or {}
+        links = []
+        for site, lang in (("frwiki", "fr"), ("enwiki", "en")):
+            title = (sitelinks.get(site) or {}).get("title")
+            if title:
+                links.append(f"https://{lang}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}")
+        return links
 
     async def french(self, text: str) -> str | None:
         """Traduction française d'un texte Discogs (None sans moteur de traduction)."""

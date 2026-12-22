@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use } from "react";
 import { Bio, CultureLoading, RefList, WikiBlock, WorkList } from "@/components/Culture";
+import { ArtistMusicBrainz } from "@/components/MusicBrainz";
 import { ErrorState } from "@/components/States";
 import { useApi } from "@/lib/api";
 import type { ArtistStory } from "@/lib/types";
@@ -48,7 +49,9 @@ export default function ArtistCulturePage({ params }: { params: Promise<{ id: st
         <div className="stack">
           <WikiBlock wiki={card.wiki} />
           <Bio text={card.profile} translated={card.profile_fr} />
-          {card.members.length > 0 && (
+          <ArtistMusicBrainz mb={card.mb} />
+          {/* Sans MusicBrainz, les membres et groupes de Discogs (MusicBrainz les donne avec leurs périodes). */}
+          {card.members.length > 0 && !card.mb?.members.length && (
             <div>
               <span className="label">Membres</span>
               <div style={{ marginTop: 8 }}>
@@ -56,7 +59,7 @@ export default function ArtistCulturePage({ params }: { params: Promise<{ id: st
               </div>
             </div>
           )}
-          {card.groups.length > 0 && (
+          {card.groups.length > 0 && !card.mb?.member_of.length && (
             <div>
               <span className="label">A joué dans</span>
               <div style={{ marginTop: 8 }}>

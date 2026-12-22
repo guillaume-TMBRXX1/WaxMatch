@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { Bio, CultureLoading, Prose, RefLink, RefList, spotifySearch, WikiBlock, WorkList } from "@/components/Culture";
 import { LoginLink } from "@/components/LoginLink";
+import { AlbumMusicBrainz } from "@/components/MusicBrainz";
 import { ErrorState } from "@/components/States";
 import { api, ApiError, useApi } from "@/lib/api";
 import type { AlbumStory, CultureStatus, SpotifyCandidate, StoryText } from "@/lib/types";
@@ -248,7 +249,7 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
                 type="button"
                 className="btn-secondary"
                 onClick={() => setRefresh(Date.now())}
-                title="Redemande les données à Discogs et Wikipedia (sinon gardées 30 jours)"
+                title="Redemande les données à Discogs, MusicBrainz et Wikipedia (sinon gardées 30 jours)"
               >
                 Actualiser
               </button>
@@ -303,6 +304,8 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
             <WorkList works={s.discoveries} />
           </section>
         )}
+
+        <AlbumMusicBrainz mb={s.mb} />
 
         <div className="culture-grid">
           <div className="stack">

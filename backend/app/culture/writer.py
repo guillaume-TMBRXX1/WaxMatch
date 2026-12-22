@@ -60,6 +60,19 @@ def story_facts(story: AlbumStory) -> dict:
         },
         "credits": {g.label: [{"nom": p.name, "roles": p.roles[:3]} for p in g.people[:10]]
                     for g in story.credits if g.category != "autres"},
+        "musicbrainz": story.mb and {
+            "premiere_sortie": story.mb.first_release,
+            "type": story.mb.kind,
+            "periode_enregistrement": story.mb.recorded,
+            "sessions": [f"{s.step} : {s.place}{f' ({s.area})' if s.area else ''}{f', {s.dates}' if s.dates else ''}"
+                         for s in story.mb.sessions],
+            "musiciens": [{"nom": p.name, "joue": p.instruments[:4], "pistes": p.tracks[:6] or "tout l'album"}
+                          for p in story.mb.players[:15]],
+            "reprises": [t.title for t in story.mb.tracks if t.cover],
+            "samples": {t.title: t.samples[:3] for t in story.mb.tracks if t.samples},
+            "listes_de_reference": story.mb.lists[:5],
+            "wikipedia_album": story.mb.wiki and story.mb.wiki.extract[:1500],
+        },
         "liens": [
             {"type": c.kind, "phrase": c.sentence,
              "disques": [{"artiste": w.artist, "titre": w.title, "annee": w.year, "role": w.role,

@@ -304,6 +304,90 @@ export interface Wiki {
   lang: string;
 }
 
+export interface MbLink {
+  label: string;
+  url: string;
+}
+
+export interface MbMember {
+  name: string;
+  mbid: string;
+  period: string | null;
+  instruments: string[];
+  active: boolean;
+  original: boolean;
+  discogs_id: number | null;
+  in_library: number;
+}
+
+export interface MbArtist {
+  mbid: string;
+  url: string;
+  kind: string | null;
+  disambiguation: string | null;
+  disambiguation_fr: string | null;
+  facts: string[];
+  genres: string[];
+  members: MbMember[];
+  member_of: MbMember[];
+  links: MbLink[];
+  annotation: string;
+  annotation_fr: string | null;
+}
+
+export interface MbLabel {
+  mbid: string;
+  url: string;
+  facts: string[];
+  founders: string[];
+  genres: string[];
+  links: MbLink[];
+  annotation: string;
+  annotation_fr: string | null;
+}
+
+export interface MbSession {
+  step: string;
+  place: string;
+  area: string | null;
+  dates: string | null;
+}
+
+export interface MbPlayer {
+  name: string;
+  instruments: string[];
+  tracks: string[];
+  in_library: number;
+}
+
+export interface MbTrack {
+  position: string;
+  title: string;
+  length: string;
+  writers: string[];
+  cover: boolean;
+  samples: string[];
+}
+
+export interface MbAlbum {
+  mbid: string;
+  url: string;
+  first_release: string | null;
+  kind: string | null;
+  genres: string[];
+  rating: number | null;
+  votes: number;
+  lists: string[];
+  recorded: string | null;
+  sessions: MbSession[];
+  players: MbPlayer[];
+  tracks: MbTrack[];
+  links: MbLink[];
+  wiki: Wiki | null;
+  annotation: string;
+  annotation_fr: string | null;
+}
+
 export interface ArtistCard {
   id: number;
   name: string;
@@ -317,6 +401,7 @@ export interface ArtistCard {
   links: string[];
   discogs_url: string | null;
   image_url: string | null;
+  mb: MbArtist | null;
 }
 
 export interface LabelArtist {
@@ -339,6 +424,7 @@ export interface LabelCard {
   links: string[];
   discogs_url: string | null;
   image_url: string | null;
+  mb: MbLabel | null;
 }
 
 export interface CreditPerson {
@@ -387,6 +473,7 @@ export interface AlbumStory {
   tracks: { position: string; title: string; duration: string; writers: string[] }[];
   connections: CultureConnection[];
   discoveries: CultureWork[];
+  mb: MbAlbum | null;
   text: StoryText | null;
 }
 
@@ -407,6 +494,7 @@ export interface CultureStatus {
   model: string;
   translator: "deepl" | "claude" | null;
   discogs: boolean;
+  musicbrainz: boolean;
 }
 
 export interface SpotifyCandidate {
