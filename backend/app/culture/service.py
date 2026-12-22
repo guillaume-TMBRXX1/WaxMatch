@@ -4,7 +4,7 @@ import asyncio
 import re
 from collections import defaultdict
 
-from app.culture import musicbrainz
+from app.culture import musicbrainz, reviews
 from app.culture.markup import clean_name, clean_profile, join_fr
 from app.culture.models import (
     AlbumStory,
@@ -290,6 +290,7 @@ async def build_album_story(src: Sources, index: LibraryIndex, album: LibraryAlb
     finally:
         mb_task.cancel()  # sans effet s'il est fini ; arrête la recherche si Discogs a échoué
     _add_sessions(story)
+    story.reception = await reviews.reception(src, story)  # a besoin des liens Wikipedia trouvés par MusicBrainz
     return story
 
 

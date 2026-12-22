@@ -385,8 +385,36 @@ export interface MbAlbum {
   tracks: MbTrack[];
   links: MbLink[];
   wiki: Wiki | null;
+  wikipedia: string[];
   annotation: string;
   annotation_fr: string | null;
+}
+
+export interface Rating {
+  publication: string;
+  score: string;
+  value: number | null;
+  url: string | null;
+}
+
+export interface Review {
+  publication: string;
+  author: string | null;
+  date: string | null;
+  score: string | null;
+  excerpt: string;
+  excerpt_fr: string | null;
+  url: string | null;
+}
+
+export interface Reception {
+  ratings: Rating[];
+  aggregate: string | null;
+  highlights: Review[];
+  summary: string;
+  summary_fr: string | null;
+  lang: string;
+  sources: MbLink[];
 }
 
 export interface ArtistCard {
@@ -475,6 +503,7 @@ export interface AlbumStory {
   connections: CultureConnection[];
   discoveries: CultureWork[];
   mb: MbAlbum | null;
+  reception: Reception | null;
   text: StoryText | null;
 }
 

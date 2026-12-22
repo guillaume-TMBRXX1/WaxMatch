@@ -194,8 +194,37 @@ class MbAlbum(BaseModel):
     tracks: list[MbTrack] = []
     links: list[MbLink] = []
     wiki: Wiki | None = None  # article Wikipedia de l'album (via Wikidata)
+    wikipedia: list[str] = []  # toutes les pages Wikipedia de l'album (français, anglais…)
     annotation: str = ""
     annotation_fr: str | None = None
+
+
+class Rating(BaseModel):
+    publication: str  # « AllMusic », « Pitchfork »
+    score: str  # « 4,5/5 », « 9,6/10 », « A+ »
+    value: float | None = None  # note ramenée entre 0 et 1 (étoiles côté site)
+    url: str | None = None  # la critique elle-même
+
+
+class Review(BaseModel):
+    publication: str
+    author: str | None = None
+    date: str | None = None  # année ou date de parution
+    score: str | None = None
+    excerpt: str  # la phrase de Wikipedia, avec la citation du critique
+    excerpt_fr: str | None = None
+    url: str | None = None
+
+
+class Reception(BaseModel):
+    """Accueil critique d'un album, d'après Wikipedia (texte sous licence CC BY-SA, sources citées)."""
+    ratings: list[Rating] = []
+    aggregate: str | None = None  # « Metacritic : 74/100 »
+    highlights: list[Review] = []  # une ou deux critiques mises en avant
+    summary: str = ""  # synthèse de l'accueil (quelques paragraphes)
+    summary_fr: str | None = None
+    lang: str = "en"  # langue de la synthèse
+    sources: list[MbLink] = []  # articles Wikipedia utilisés (licence CC BY-SA : à citer)
 
 
 class StoryText(BaseModel):
@@ -242,6 +271,7 @@ class AlbumStory(BaseModel):
     connections: list[Connection] = []
     discoveries: list[Work] = []
     mb: MbAlbum | None = None  # MusicBrainz
+    reception: Reception | None = None  # accueil critique (Wikipedia)
     text: StoryText | None = None
     built_at: float = Field(default_factory=time.time)
 

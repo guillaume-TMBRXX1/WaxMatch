@@ -450,6 +450,7 @@ async def album(src: Sources, index, lib_album: LibraryAlbum, match: DiscogsMatc
                 number = (rel.get("attribute-values") or {}).get("number")
                 lists.append(f"{rel['series'].get('name')}{f' (n° {number})' if number else ''}")
         links, wiki_links, qid = links_from(rg.get("relations"))
+        wikipedia = (await src.wikidata_links(qid) if qid else []) + wiki_links
         sessions, recorded = _sessions(release)
         players, tracks = await _players_and_tracks(src, index, release)
         annotation = clean_annotation(rg.get("annotation") or release.get("annotation"))
@@ -460,7 +461,7 @@ async def album(src: Sources, index, lib_album: LibraryAlbum, match: DiscogsMatc
             rating=rating.get("value"), votes=int(rating.get("votes-count") or 0), lists=lists[:8],
             recorded=recorded, sessions=sessions, players=players,
             tracks=tracks if any(t.writers or t.cover or t.samples or t.sampled_by for t in tracks) else [],
-            links=links, wiki=await wiki_from(src, wiki_links, qid),
+            links=links, wiki=await src.wikipedia(wikipedia) if wikipedia else None, wikipedia=wikipedia,
             annotation=annotation, annotation_fr=await src.french(annotation),
         )
     except Exception:  # noqa: BLE001 - MusicBrainz est un complément : la fiche reste affichée sans lui

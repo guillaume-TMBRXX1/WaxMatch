@@ -73,6 +73,13 @@ def story_facts(story: AlbumStory) -> dict:
             "listes_de_reference": story.mb.lists[:5],
             "wikipedia_album": story.mb.wiki and story.mb.wiki.extract[:1500],
         },
+        "accueil_critique": story.reception and {
+            "notes": [f"{r.publication} : {r.score}" for r in story.reception.ratings],
+            "agregateur": story.reception.aggregate,
+            "critiques": [{"media": r.publication, "auteur": r.author, "annee": r.date,
+                           "extrait": r.excerpt_fr or r.excerpt} for r in story.reception.highlights],
+            "synthese": (story.reception.summary_fr or story.reception.summary)[:1500],
+        },
         "liens": [
             {"type": c.kind, "phrase": c.sentence,
              "disques": [{"artiste": w.artist, "titre": w.title, "annee": w.year, "role": w.role,

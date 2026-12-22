@@ -6,6 +6,7 @@ import { use, useEffect, useState } from "react";
 import { Bio, CultureLoading, Prose, RefLink, RefList, spotifySearch, WikiBlock, WorkList } from "@/components/Culture";
 import { LoginLink } from "@/components/LoginLink";
 import { AlbumMusicBrainz } from "@/components/MusicBrainz";
+import { AlbumReception } from "@/components/Reception";
 import { ErrorState } from "@/components/States";
 import { api, ApiError, useApi } from "@/lib/api";
 import type { AlbumStory, CultureStatus, SpotifyCandidate, StoryText } from "@/lib/types";
@@ -304,6 +305,8 @@ export default function AlbumCulturePage({ params }: { params: Promise<{ id: str
             <WorkList works={s.discoveries} />
           </section>
         )}
+
+        <AlbumReception reception={s.reception} />
 
         <AlbumMusicBrainz mb={s.mb} />
 
