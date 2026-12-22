@@ -123,6 +123,11 @@ def fake_culture(calls: list):
             if path == "/artists/7/releases":
                 return httpx.Response(200, json={"releases": []})
             return httpx.Response(404)
+        if host.endswith("wikipedia.org") and params.get("action") == "parse":
+            calls.append(("wikitext", host, params["page"]))
+            if params["page"] == "Discovery (Daft Punk album)":
+                return httpx.Response(200, json={"parse": {"title": params["page"], "wikitext": DISCOVERY_WIKITEXT}})
+            return httpx.Response(200, json={"parse": {"title": params["page"], "wikitext": "''Discovery'' est un album."}})
         if host == "en.wikipedia.org":
             assert request.headers["User-Agent"].startswith("WaxMatch")
             return httpx.Response(200, json={"query": {"pages": {"1": {"langlinks": [{"lang": "fr", "*": "Daft Punk"}]}}}})
@@ -192,6 +197,33 @@ def fake_claude(calls: list):
 
 
 MB_DOWN: list = []  # chemins MusicBrainz qui répondent 503 (service surchargé)
+
+
+DISCOVERY_WIKITEXT = """{{Infobox album
+| name = Discovery
+| artist = [[Daft Punk]]
+}}
+''Discovery'' is the second album.
+
+==Critical reception==
+{{Music ratings
+| MC = 74/100<ref name="MC"/>
+| rev1 = [[AllMusic]]
+| rev1Score = {{Rating|5|5}}<ref name="Bush"/>
+| rev2 = ''[[Pitchfork (website)|Pitchfork]]''
+| rev2Score = 6.4/10<ref name="Schreiber">{{cite web|last=Schreiber|first=Ryan|url=https://pitchfork.com/reviews/discovery|website=Pitchfork|date=2001}}</ref>
+| rev3 = ''[[Rolling Stone]]''
+| rev3Score = {{Rating|3|5}}<ref name="Ratliff"/>
+| rev4 = ''[[Q (magazine)|Q]]''
+| rev4Score = B+
+}}
+At [[Metacritic]], ''Discovery'' has an average score of 74.<ref name="MC">{{cite web|url=http://www.metacritic.com/x|website=[[Metacritic]]}}</ref> [[AllMusic]]'s John Bush said Daft Punk had developed a sound "worthy of bygone [[electro-pop]] technicians".<ref name="Bush">{{cite web|last=Bush|first=John|url=https://www.allmusic.com/album/discovery|website=[[AllMusic]]|date=12 March 2001}}</ref>
+
+Ben Ratliff from ''[[Rolling Stone]]'' found most songs "muddled – not only in the spectrum between serious and jokey".<ref name="Ratliff">{{cite magazine|last=Ratliff|first=Ben|date=5 March 2001|url=https://www.rollingstone.com/discovery|magazine=[[Rolling Stone]]}}</ref> Others were puzzled.
+
+==Track listing==
+# One More Time
+"""
 
 
 def fake_musicbrainz(request: httpx.Request) -> httpx.Response:
@@ -508,6 +540,25 @@ def test_musicbrainz_enriches_album_artist_and_label():
         assert mb["wiki"]["extract"] == "Deuxième album studio de Daft Punk." and mb["wiki"]["lang"] == "fr"
         assert mb["annotation"] == "Discovery is the second album. See the site."
         assert mb["annotation_fr"] == "FR: Discovery is the second album. See the site."
+        # Accueil critique d'après Wikipedia : notes, deux critiques (consensus puis autre voix), synthèse.
+        rec = story["reception"]
+        assert rec["aggregate"] == "Metacritic : 74/100"
+        assert [(r["publication"], r["score"], r["value"]) for r in rec["ratings"]] == [
+            ("AllMusic", "5/5", 1.0), ("Pitchfork", "6,4/10", 0.64), ("Rolling Stone", "3/5", 0.6), ("Q", "B+", 0.85)]
+        assert rec["ratings"][0]["url"] == "https://www.allmusic.com/album/discovery"
+        first, second = rec["highlights"]
+        assert (first["publication"], first["author"], first["date"], first["score"]) == ("AllMusic", "John Bush", "2001", "5/5")
+        assert first["url"] == "https://www.allmusic.com/album/discovery"
+        assert first["excerpt"] == ("AllMusic's John Bush said Daft Punk had developed a sound "
+                                    "\"worthy of bygone electro-pop technicians\".")
+        assert first["excerpt_fr"] == "FR: " + first["excerpt"]
+        assert (second["publication"], second["author"]) == ("Rolling Stone", "Ben Ratliff")
+        assert rec["summary"].startswith("At Metacritic, Discovery has an average score of 74.")
+        assert "John Bush" not in rec["summary"]  # déjà mise en avant
+        assert rec["summary_fr"] == "FR: " + rec["summary"] and rec["lang"] == "en"
+        assert rec["sources"] == [{"label": "Wikipedia (en) : Discovery (Daft Punk album)",
+                                   "url": "https://en.wikipedia.org/wiki/Discovery_%28Daft_Punk_album%29"}]
+
         # Le fil « Le studio » profite des dates des sessions.
         studio = next(c for c in story["connections"] if c["kind"] == "studio")
         assert studio["sentence"] == ("Enregistré à Daft House (Paris), septembre 1997 – juillet 2000. "
@@ -573,3 +624,24 @@ def test_musicbrainz_links_origin_and_names():
     assert _origin({"country": "US", "area": {"name": "Alton"}}) == "Alton (États-Unis)"
     assert _origin({"area": {"name": "New York"}}) == "New York"
     assert mb_name("Guy\u2010Manuel de Homem\u2010Christo") == "Guy-Manuel de Homem-Christo"
+
+
+def test_reviews_helpers():
+    from app.culture import reviews as rv
+
+    assert rv.score_text("{{Rating|4.5|5}}<ref name=x/>") == ("4,5/5", 0.9)
+    assert rv.score_text("{{Rating-10|8}}") == ("8/10", 0.8)
+    assert rv.score_text("9.6/10") == ("9,6/10", 0.96)
+    assert rv.score_text("A–") == ("A−", 0.9)
+    assert rv.plain("[[Pitchfork (website)|Pitchfork]]'s ''Discovery''{{'}}s {{lang|fr|fête}}<ref>x</ref>") \
+        == "Pitchfork's Discovery’s fête"
+    # Citation en encadré annoncée par « a écrit : » et référence AllMusic écrite à la main.
+    text = ("{{Album ratings|rev1=[[AllMusic]]|rev1Score={{rating|5|5}}<ref name=\"E\">Erlewine, Stephen Thomas. "
+            "[{{AllMusic|class=album|id=r1|pure_url=yes}} Review]. [[AllMusic]].</ref>}}\n"
+            "==Reception and legacy==\nIn a review, [[AllMusic]] editor Stephen Thomas Erlewine stated:\n\n"
+            "{{Quote|It towers above its peers, a universally acknowledged standard.<ref name=\"E\"/>}}\n")
+    rated, _ = rv.ratings(text)
+    assert rated[0].url == "https://www.allmusic.com/album/r1"
+    reviews, _ = rv.highlights(rv.reception_section(text, "en"), rv.ref_definitions(text), rated)
+    assert reviews[0].author == "Stephen Thomas Erlewine"
+    assert reviews[0].excerpt.endswith('stated: "It towers above its peers, a universally acknowledged standard."')

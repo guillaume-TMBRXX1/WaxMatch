@@ -5,6 +5,7 @@ Tout est gratuit. Les réponses sont gardées 30 jours (mémoire + base) : une f
 se recharge instantanément, et les artistes ou labels partagés entre albums ne sont demandés qu'une fois.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -145,15 +146,25 @@ class Sources:
         cached = await self.cache.get(key, self.ttl)
         if cached is not _MISSING:
             return cached
-        self.requests += 1
-        try:
-            resp = await self.http.get(url, params=params, headers={"User-Agent": self.user_agent})
-            data = resp.json() if resp.status_code == 200 else None
-        except (httpx.HTTPError, ValueError) as exc:
-            log.info("Wikipedia indisponible (%s)", exc)
-            return None  # pas mis en cache : on réessaiera
-        await self.cache.put(key, data)
-        return data
+        for attempt in range(2):
+            self.requests += 1
+            try:
+                resp = await self.http.get(url, params=params, headers={"User-Agent": self.user_agent})
+                if resp.status_code in (429, 503) and attempt == 0:
+                    # Trop de requêtes (adresse partagée) : Wikimedia demande de patienter.
+                    wait = resp.headers.get("Retry-After", "")
+                    await asyncio.sleep(min(float(wait), 5) if wait.isdigit() else 2)
+                    continue
+                if resp.status_code not in (200, 404):
+                    log.info("Wikipedia indisponible (%s)", resp.status_code)
+                    return None  # pas mis en cache : on réessaiera
+                data = resp.json() if resp.status_code == 200 else None
+            except (httpx.HTTPError, ValueError) as exc:
+                log.info("Wikipedia indisponible (%s)", exc)
+                return None
+            await self.cache.put(key, data)
+            return data
+        return None
 
     async def wikipedia(self, links: list[str], lang: str = "fr") -> Wiki | None:
         """Résumé Wikipedia à partir des liens d'une fiche Discogs (en français si l'article existe)."""
